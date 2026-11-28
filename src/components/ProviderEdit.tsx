@@ -15,9 +15,7 @@ import { capabilitiesFromRef, getModelRef, modelsDevReady } from "../lib/models-
 import {
   effectiveModel,
   isModelFieldOverridden,
-  modelProvider,
   modelWireName,
-  setModelProvider,
   setModelWireName,
 } from "../lib/model-effective";
 import {
@@ -582,7 +580,7 @@ export function ProviderEdit({
   );
 }
 
-function ModelMapping({
+export function ModelMapping({
   agent,
   provider,
   models,
@@ -848,9 +846,7 @@ function ModelMapping({
           <thead className="bg-input text-content-muted">
             <tr>
               <th className="text-left px-4 py-3 font-medium">{t("displayName")}</th>
-              <th className="text-left px-4 py-3 font-medium w-36">{t("provider")}</th>
               <th className="text-left px-4 py-3 font-medium">{t("actualModel")}</th>
-              <th className="text-left px-4 py-3 font-medium w-40">{t("aliases")}</th>
               <th className="text-left px-4 py-3 font-medium w-28">{t("contextSize")}</th>
               {agent === "kimi_code" && (
                 <th className="text-left px-4 py-3 font-medium w-32">{t("maxOutputSize")}</th>
@@ -878,7 +874,6 @@ function ModelMapping({
               const effortOverridden = isModelFieldOverridden(m, "default_effort");
               const capsOverridden = isModelFieldOverridden(m, "capabilities");
               const wireName = modelWireName(m);
-              const providerName = modelProvider(m);
               const overriddenHint = t("modelFieldOverridden");
               return (
               <tr key={m.alias} className="hover:bg-hover">
@@ -904,40 +899,11 @@ function ModelMapping({
                   )}
                 </td>
                 <td className="px-4 py-2">
-                  {/* Identity fields are never overrideable — always editable. */}
-                  <input
-                    className="w-full bg-transparent border border-border rounded px-2 py-1.5 text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none"
-                    value={providerName}
-                    onChange={(e) => onModelChange(setModelProvider(m, e.target.value))}
-                  />
-                </td>
-                <td className="px-4 py-2">
                   <input
                     className="w-full bg-transparent border border-border rounded px-2 py-1.5 text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none"
                     value={wireName}
                     onChange={(e) => onModelChange(setModelWireName(m, e.target.value))}
                   />
-                </td>
-                <td className="px-4 py-2">
-                  {/* aliases parsed only on blur/Enter so typing doesn't re-trim each key. */}
-                  <input
-                    key={`${m.alias}:${(m.aliases ?? []).join(",")}`}
-                    className="w-full bg-transparent border border-border rounded px-2 py-1.5 text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none"
-                    defaultValue={(m.aliases ?? []).join(", ")}
-                    onBlur={(e) =>
-                      onModelChange({
-                        ...m,
-                        aliases: e.target.value
-                          .split(",")
-                          .map((v) => v.trim())
-                          .filter(Boolean),
-                      })
-                    }
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") e.currentTarget.blur();
-                    }}
-                  />
-                  <span className="block text-[10px] text-content-muted">{t("aliasesHint")}</span>
                 </td>
                 <td className="px-4 py-2">
                   <input
