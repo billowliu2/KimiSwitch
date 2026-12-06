@@ -41,6 +41,10 @@ export interface ModelRef {
   structured_output?: boolean;
   image?: boolean;
   video?: boolean;
+  /** models.dev `modalities.input` contains "audio" (kimi-code `audio_in`). */
+  audio?: boolean;
+  /** models.dev `dynamically_loaded_tools === true` (kimi-code 2.9.0). */
+  dynamically_loaded_tools?: boolean;
   /** $/M tokens from models.dev (added by fetch-models-dev.mjs). */
   cost?: ModelCost;
 }
@@ -161,9 +165,9 @@ export function getModelRef(modelId: string): ModelRef | undefined {
 
 /**
  * Map reference data to Kimi Code capability flags.
- * Multimodal (image_in/video_in) comes from models.dev input modalities;
- * always_thinking is derived from `reasoning_options`: a model with effort
- * tiers but neither an "off" tier nor a toggle always thinks.
+ * Multimodal (image_in/video_in/audio_in) comes from models.dev input
+ * modalities; always_thinking is derived from `reasoning_options`: a model
+ * with effort tiers but neither an "off" tier nor a toggle always thinks.
  */
 export function capabilitiesFromRef(ref: ModelRef): string[] {
   const caps: string[] = [];
@@ -171,6 +175,8 @@ export function capabilitiesFromRef(ref: ModelRef): string[] {
   if (ref.tool_call) caps.push("tool_use");
   if (ref.image) caps.push("image_in");
   if (ref.video) caps.push("video_in");
+  if (ref.audio) caps.push("audio_in");
+  if (ref.dynamically_loaded_tools) caps.push("dynamically_loaded_tools");
   if (
     Array.isArray(ref.efforts) &&
     ref.efforts.length > 0 &&

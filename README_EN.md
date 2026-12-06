@@ -251,7 +251,7 @@ Per-workspace Kimi Code session browsing, active / archived / all filters; strea
 
 | Type | Identifier | Default base_url | Model discovery | Credentials |
 | --- | --- | --- | --- | --- |
-| Kimi | `kimi` | `https://api.openai.com/v1` | ✅ OpenAI protocol | `KIMI_API_KEY` or `env.KIMI_API_KEY` |
+| Kimi | `kimi` | `https://api.moonshot.ai/v1` | ✅ OpenAI protocol | `KIMI_API_KEY` or `env.KIMI_API_KEY` |
 | Anthropic | `anthropic` | — | ✅ `/v1/models` | `ANTHROPIC_API_KEY` or `env` |
 | OpenAI | `openai` | `https://api.openai.com/v1` | ✅ `/models` | `OPENAI_API_KEY` or `env` |
 | OpenAI Responses | `openai_responses` | `https://api.openai.com/v1` | ✅ `/models` | `OPENAI_API_KEY` or `env` |

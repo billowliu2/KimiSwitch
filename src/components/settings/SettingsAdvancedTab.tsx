@@ -5,15 +5,15 @@ import type { TranslationKey } from "../../i18n/zh";
 import type { ExperimentalEnvStatus, Model } from "../../types";
 import {
   EXPERIMENTAL_FLAGS,
+  EXPERIMENTAL_MASTER_ENV,
   clearSecondaryModel,
-  forcedEnvValue,
-  getExperimentalFlags,
   getSubagentModelPool,
-  isExperimentalFlagSet,
-  isFlagLockedByEnv,
+  isBetaMasterOn,
   isMasterEnvOn,
   getDeprecatedSecondaryModelKeys,
   removeSubagentPoolEntry,
+  resolveExperimentalFlag,
+  setBetaMaster,
   setExperimentalFlag,
   setSecondaryModelOnly,
   setSubagentDefault,
@@ -23,8 +23,26 @@ import {
   type PoolValidationError,
   type ValidationErrorKey,
 } from "../../lib/subagent-settings";
-import { Card, Toggle } from "../ui/controls";
+import { Card, Segmented, Toggle } from "../ui/controls";
 import { applyModelsDevSnapshot, reloadModelsDev } from "../../lib/models-dev";
+import {
+  PERMISSION_MODES,
+  TOKEN_COUNTING_STRATEGIES,
+  getMcpDefaultDeferred,
+  getPermissionMode,
+  getTokenCountingStrategy,
+  getTopLevelSwitch,
+  isMcpDefaultDeferredSet,
+  isPermissionModeSet,
+  isTokenCountingStrategySet,
+  isTopLevelSwitchSet,
+  setMcpDefaultDeferred,
+  setPermissionMode,
+  setTokenCountingStrategy,
+  setTopLevelSwitch,
+  type PermissionMode,
+  type TokenCountingStrategy,
+} from "../../lib/common-switches";
 
 /** Mirror of models_dev::ModelsDevStatus (camelCase over IPC). */
 interface ModelsDevStatus {
@@ -62,11 +80,20 @@ const EFFORT_LABELS: Record<(typeof EFFORTS)[number], TranslationKey> = {
 
 const FLAG_LABELS: Record<string, { name: TranslationKey; desc: TranslationKey }> = {
   wait_for: { name: "flagWaitFor", desc: "flagWaitForDesc" },
-  worktree: { name: "flagWorktree", desc: "flagWorktreeDesc" },
-  auto_review: { name: "flagAutoReview", desc: "flagAutoReviewDesc" },
   notify_user: { name: "flagNotifyUser", desc: "flagNotifyUserDesc" },
   tower: { name: "flagTower", desc: "flagTowerDesc" },
   prompt_prediction: { name: "flagPromptPrediction", desc: "flagPromptPredictionDesc" },
+};
+
+const PERMISSION_MODE_LABELS: Record<PermissionMode, TranslationKey> = {
+  manual: "permissionModeManual",
+  auto: "permissionModeAuto",
+  yolo: "permissionModeYolo",
+};
+const TOKEN_STRATEGY_LABELS: Record<TokenCountingStrategy, TranslationKey> = {
+  "measured+estimated": "tokenStrategyMixed",
+  measured: "tokenStrategyMeasured",
+  estimated: "tokenStrategyEstimated",
 };
 
 /** Validation-error i18n key per engine rule, for the pre-write self-check. */
@@ -158,6 +185,40 @@ function PoolEntryRow({
   );
 }
 
+/** One toggle row of the common-switches card: title + description + Toggle.
+ *  A neutral "default" badge marks a value the config does not pin. */
+function CommonSwitchRow({
+  title,
+  desc,
+  checked,
+  isDefault,
+  onChange,
+}: {
+  title: string;
+  desc: string;
+  checked: boolean;
+  isDefault: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className="flex items-center gap-3">
+      <div className="flex-1 min-w-0">
+        <div className="flex items-center gap-2 text-sm text-content-primary">
+          {title}
+          {isDefault && (
+            <span className="shrink-0 text-xs text-content-muted border border-border rounded px-1">
+              {t("commonSwitchDefault")}
+            </span>
+          )}
+        </div>
+        <div className="text-xs text-content-muted">{desc}</div>
+      </div>
+      <Toggle checked={checked} ariaLabel={title} onChange={onChange} />
+    </div>
+  );
+}
+
 export function SettingsAdvancedTab({
   rawOther,
   models,
@@ -239,7 +300,6 @@ export function SettingsAdvancedTab({
     }
   };
 
-  const flags = getExperimentalFlags(rawOther);
   const pool = getSubagentModelPool(rawOther);
   const poolKeys = pool ? Object.keys(pool.models) : [];
   // View selection: no/empty section or a bare legacy `model` → simple view;
@@ -259,7 +319,9 @@ export function SettingsAdvancedTab({
   // A pool with a single entry pins every subagent and hides the spawn-time
   // `model` parameter upstream — worth stating, since it is the one case where
   // the pool silently removes a choice.
-  const masterOn = isMasterEnvOn(env);
+  // Beta master switch (master env var or `[experimental.cli] beta`): on, it
+  // forces every beta-stage flag on and locks their toggles.
+  const betaMasterOn = isBetaMasterOn(rawOther, env);
 
   const aliasList = Object.keys(models).sort();
 
@@ -358,32 +420,25 @@ export function SettingsAdvancedTab({
 
   const renderFlagRow = (flag: ExperimentalFlagDef) => {
     const labels = FLAG_LABELS[flag.id];
-    // Only the flag's own env var locks the toggle. The master env force-ons
-    // undefined flags but an explicit config entry outranks it, so the user
-    // can still flip values here while it is set.
-    const locked = isFlagLockedByEnv(env, flag);
-    // Resolution order mirrors kimi-code 0.40.1 flagService:
-    // single-flag env > explicit [experimental] value (true *or* false) >
-    // master env (on-only) > upstream default (`defaultEnabled`).
-    const explicitlySet = isExperimentalFlagSet(rawOther, flag.id);
-    const on = locked
-      ? forcedEnvValue(env, flag)
-      : explicitlySet
-        ? flags[flag.id] === true
-        : masterOn
-          ? true
-          : (flag.defaultEnabled ?? false);
-    // Turning the flag off only sticks via an explicit `false` when the
-    // fallback (master env or the upstream default) would otherwise keep it on.
-    const explicitFalse = masterOn || flag.defaultEnabled === true;
+    const state = resolveExperimentalFlag(rawOther, env, flag);
     return (
       <div key={flag.id} className="flex items-center gap-3">
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 text-sm text-content-primary">
             {t(labels.name)}
-            {!locked && !explicitlySet && flag.defaultEnabled && (
-              <span className="shrink-0 text-xs text-blue-600 dark:text-blue-400 border border-blue-500/30 rounded px-1">
-                {t("flagDefaultOn")}
+            {flag.stage === "beta" && (
+              <span className="shrink-0 text-xs text-amber-600 dark:text-amber-400 border border-amber-500/30 rounded px-1">
+                {t("flagRequiresBeta")}
+              </span>
+            )}
+            {flag.effectTiming === "restart" && (
+              <span className="shrink-0 text-xs text-content-muted border border-content-muted/30 rounded px-1">
+                {t("flagEffectRestart")}
+              </span>
+            )}
+            {flag.effectTiming === "next-session" && (
+              <span className="shrink-0 text-xs text-content-muted border border-content-muted/30 rounded px-1">
+                {t("flagEffectNextSession")}
               </span>
             )}
           </div>
@@ -392,19 +447,17 @@ export function SettingsAdvancedTab({
             <code className="ml-2">{flag.envVar}</code>
           </div>
         </div>
-        {locked && (
+        {state.locked && (
           <span className="text-xs text-content-muted shrink-0">
-            🔒 {t("lockedByEnv")}
+            🔒 {state.source === "beta" ? t("lockedByBetaMaster") : t("lockedByEnv")}
           </span>
         )}
         <Toggle
-          checked={on}
-          disabled={locked}
+          checked={state.on}
+          disabled={state.locked}
           ariaLabel={t(labels.name)}
           onChange={(checked) =>
-            onChange(
-              setExperimentalFlag(rawOther, flag.id, checked, { explicitFalse })
-            )
+            onChange(setExperimentalFlag(rawOther, flag.id, checked))
           }
         />
       </div>
@@ -413,9 +466,9 @@ export function SettingsAdvancedTab({
 
   return (
     <div className="space-y-4">
-      {masterOn && (
+      {betaMasterOn && (
         <div className="bg-green-100 dark:bg-green-900/20 border border-green-300 dark:border-green-500/30 rounded-lg px-4 py-2 text-sm text-green-700 dark:text-green-400">
-          {t("masterEnvOnHint")}
+          {t("betaMasterOnHint")}
         </div>
       )}
 
@@ -691,8 +744,128 @@ export function SettingsAdvancedTab({
         <p className="text-xs text-content-muted">{t("secondaryModelPriorityHint")}</p>
       </Card>
 
+      {/* Common switches — runtime behaviour the TUI only exposes through
+          slash commands or env vars (kimi-code 2.9.0). Default-equal values
+          are never written; see src/lib/common-switches.ts. */}
+      <Card title={t("commonSwitches")}>
+        <div className="flex items-center gap-3">
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-2 text-sm text-content-primary">
+              {t("permissionMode")}
+              {!isPermissionModeSet(rawOther) && (
+                <span className="shrink-0 text-xs text-content-muted border border-border rounded px-1">
+                  {t("commonSwitchDefault")}
+                </span>
+              )}
+            </div>
+            <div className="text-xs text-content-muted">{t("permissionModeDesc")}</div>
+          </div>
+          <Segmented
+            options={PERMISSION_MODES.map((key) => ({
+              key,
+              label: t(PERMISSION_MODE_LABELS[key]),
+            }))}
+            value={getPermissionMode(rawOther)}
+            onChange={(value) =>
+              onChange(setPermissionMode(rawOther, value as PermissionMode))
+            }
+          />
+        </div>
+        <CommonSwitchRow
+          title={t("telemetrySwitch")}
+          desc={t("telemetrySwitchDesc")}
+          checked={getTopLevelSwitch(rawOther, "telemetry")}
+          isDefault={!isTopLevelSwitchSet(rawOther, "telemetry")}
+          onChange={(checked) => onChange(setTopLevelSwitch(rawOther, "telemetry", checked))}
+        />
+        <CommonSwitchRow
+          title={t("planModeSwitch")}
+          desc={t("planModeSwitchDesc")}
+          checked={getTopLevelSwitch(rawOther, "default_plan_mode")}
+          isDefault={!isTopLevelSwitchSet(rawOther, "default_plan_mode")}
+          onChange={(checked) =>
+            onChange(setTopLevelSwitch(rawOther, "default_plan_mode", checked))
+          }
+        />
+        <CommonSwitchRow
+          title={t("mergeSkillsSwitch")}
+          desc={t("mergeSkillsSwitchDesc")}
+          checked={getTopLevelSwitch(rawOther, "merge_all_available_skills")}
+          isDefault={!isTopLevelSwitchSet(rawOther, "merge_all_available_skills")}
+          onChange={(checked) =>
+            onChange(setTopLevelSwitch(rawOther, "merge_all_available_skills", checked))
+          }
+        />
+        <CommonSwitchRow
+          title={t("builtinSkillsSwitch")}
+          desc={t("builtinSkillsSwitchDesc")}
+          checked={getTopLevelSwitch(rawOther, "builtin_product_skills")}
+          isDefault={!isTopLevelSwitchSet(rawOther, "builtin_product_skills")}
+          onChange={(checked) =>
+            onChange(setTopLevelSwitch(rawOther, "builtin_product_skills", checked))
+          }
+        />
+        <div className="flex items-center gap-3">
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-2 text-sm text-content-primary">
+              {t("mcpDeferredSwitch")}
+              {!isMcpDefaultDeferredSet(rawOther) && (
+                <span className="shrink-0 text-xs text-content-muted border border-border rounded px-1">
+                  {t("commonSwitchDefault")}
+                </span>
+              )}
+            </div>
+            <div className="text-xs text-content-muted">{t("mcpDeferredSwitchDesc")}</div>
+          </div>
+          <Toggle
+            checked={getMcpDefaultDeferred(rawOther)}
+            ariaLabel={t("mcpDeferredSwitch")}
+            onChange={(checked) => onChange(setMcpDefaultDeferred(rawOther, checked))}
+          />
+        </div>
+        <div className="flex items-center gap-3">
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-2 text-sm text-content-primary">
+              {t("tokenCountingStrategy")}
+              {!isTokenCountingStrategySet(rawOther) && (
+                <span className="shrink-0 text-xs text-content-muted border border-border rounded px-1">
+                  {t("commonSwitchDefault")}
+                </span>
+              )}
+            </div>
+            <div className="text-xs text-content-muted">{t("tokenCountingStrategyDesc")}</div>
+          </div>
+          <Segmented
+            options={TOKEN_COUNTING_STRATEGIES.map((key) => ({
+              key,
+              label: t(TOKEN_STRATEGY_LABELS[key]),
+            }))}
+            value={getTokenCountingStrategy(rawOther)}
+            onChange={(value) =>
+              onChange(setTokenCountingStrategy(rawOther, value as TokenCountingStrategy))
+            }
+          />
+        </div>
+        <p className="text-xs text-content-muted">{t("commonSwitchesHint")}</p>
+      </Card>
+
       {/* Experimental feature flags — one unified list */}
       <Card title={t("experimentalFlags")}>
+        <div className="flex items-center gap-3">
+          <div className="flex-1 min-w-0">
+            <div className="text-sm text-content-primary">{t("flagBetaMaster")}</div>
+            <div className="text-xs text-content-muted">
+              {t("flagBetaMasterDesc")}
+              <code className="ml-2">{EXPERIMENTAL_MASTER_ENV}</code>
+            </div>
+          </div>
+          <Toggle
+            checked={betaMasterOn}
+            disabled={isMasterEnvOn(env)}
+            ariaLabel={t("flagBetaMaster")}
+            onChange={(checked) => onChange(setBetaMaster(rawOther, checked))}
+          />
+        </div>
         {EXPERIMENTAL_FLAGS.map(renderFlagRow)}
         <p className="text-xs text-content-muted">{t("experimentalFlagsHint")}</p>
       </Card>

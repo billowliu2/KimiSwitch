@@ -243,6 +243,9 @@ pub struct OAuthCredentials {
     pub token_type: Option<String>,
     #[allow(dead_code)]
     pub expires_in: Option<i64>,
+    /// kimi-code 2.9.0 writes a tombstone token with this field set when the
+    /// session was revoked server-side (`packages/oauth/src/types.ts`).
+    pub revoked_reason_code: Option<String>,
 }
 
 impl OAuthCredentials {
@@ -256,6 +259,26 @@ impl OAuthCredentials {
         let now = chrono::Utc::now().timestamp();
         now >= expires_at - EXPIRY_LEEWAY_SECS
     }
+
+    /// True when kimi-code marked the stored session as revoked. Such a token
+    /// must never be sent to the API, even when `expires_at` still looks valid.
+    pub fn is_revoked(&self) -> bool {
+        self.revoked_reason_code
+            .as_deref()
+            .map(|code| !code.is_empty())
+            .unwrap_or(false)
+    }
+}
+
+/// Reject credentials that must not be used for API calls.
+fn ensure_usable(creds: &OAuthCredentials) -> Result<(), String> {
+    if creds.is_revoked() {
+        return Err(format!(
+            "Kimi Code session was revoked ({}); run `kimi login` to sign in again",
+            creds.revoked_reason_code.as_deref().unwrap_or("unknown")
+        ));
+    }
+    Ok(())
 }
 
 /// Load OAuth session from the credentials file for a storage name. Errors are
@@ -305,6 +328,7 @@ pub async fn get_valid_access_token(
 ) -> Result<String, String> {
     let ctx = OAuthContext::from(oauth_ref, base_url);
     let creds = load_credentials_for_storage(&ctx.storage_name)?;
+    ensure_usable(&creds)?;
     if !creds.is_expired() {
         return Ok(creds.access_token);
     }
@@ -313,6 +337,7 @@ pub async fn get_valid_access_token(
     // Re-read under the lock: the CLI or a previous waiter may have refreshed
     // while we were waiting.
     let creds = load_credentials_for_storage(&ctx.storage_name)?;
+    ensure_usable(&creds)?;
     if !creds.is_expired() {
         return Ok(creds.access_token);
     }
@@ -413,6 +438,7 @@ async fn refresh_credentials(creds: &OAuthCredentials, ctx: &OAuthContext) -> Re
     let path = credentials_path_for_storage(&ctx.storage_name);
     let current = std::fs::read_to_string(&path).unwrap_or_default();
     if let Ok(latest) = serde_json::from_str::<OAuthCredentials>(&current) {
+        ensure_usable(&latest)?;
         if !latest.is_expired() && latest.access_token != creds.access_token {
             return Ok(latest.access_token);
         }
@@ -717,6 +743,7 @@ mod tests {
             scope: None,
             token_type: None,
             expires_in: None,
+            revoked_reason_code: None,
         };
         assert!(creds.is_expired());
     }
@@ -731,6 +758,7 @@ mod tests {
             scope: None,
             token_type: None,
             expires_in: None,
+            revoked_reason_code: None,
         };
         assert!(!creds.is_expired());
     }
@@ -744,8 +772,43 @@ mod tests {
             scope: None,
             token_type: None,
             expires_in: None,
+            revoked_reason_code: None,
         };
         assert!(!creds.is_expired());
+    }
+
+    #[test]
+    fn tombstone_credentials_parse_and_are_revoked() {
+        let json = serde_json::json!({
+            "access_token": "",
+            "refresh_token": "",
+            "expires_at": 0,
+            "scope": "kimi-code",
+            "token_type": "Bearer",
+            "expires_in": 0,
+            "revoked_reason_code": "session_revoked"
+        });
+        let creds: OAuthCredentials = serde_json::from_value(json).unwrap();
+        assert!(creds.is_revoked());
+        assert_eq!(
+            ensure_usable(&creds).unwrap_err(),
+            "Kimi Code session was revoked (session_revoked); run `kimi login` to sign in again"
+        );
+    }
+
+    #[test]
+    fn live_credentials_are_usable() {
+        let creds = OAuthCredentials {
+            access_token: "t".to_string(),
+            refresh_token: None,
+            expires_at: None,
+            scope: None,
+            token_type: None,
+            expires_in: None,
+            revoked_reason_code: None,
+        };
+        assert!(!creds.is_revoked());
+        assert!(ensure_usable(&creds).is_ok());
     }
 
     #[test]

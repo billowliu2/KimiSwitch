@@ -247,6 +247,7 @@
 
 - **主题**：深色 / 浅色 / 跟随系统（`useTheme`，持久化到前端 `localStorage`）
 - **语言**：简体中文 / English
+- **常规开关**（高级设置 → 实验功能开关之前）：新会话权限模式（手动确认 / 自动 / YOLO）、匿名遥测、新会话默认 Plan 模式、合并全部可用技能、启用内置产品技能、MCP 工具按需加载、上下文用量口径；写入 config.toml 顶层或对应配置段，等于上游默认值时不写入，环境变量始终优先
 - **版本**：当前版本 + 上次检查时间
 - **更新检查**：启动自动 + 每 8 小时周期 + 手动检查；下载带进度条；下载完成后引导安装
 
@@ -262,7 +263,7 @@
 
 | 类型 | 标识符 | 默认 base_url | 模型发现 | 凭证 |
 | --- | --- | --- | --- | --- |
-| Kimi | `kimi` | `https://api.openai.com/v1` | ✅ OpenAI 协议 | `KIMI_API_KEY` 或 `env.KIMI_API_KEY` |
+| Kimi | `kimi` | `https://api.moonshot.ai/v1` | ✅ OpenAI 协议 | `KIMI_API_KEY` 或 `env.KIMI_API_KEY` |
 | Anthropic | `anthropic` | — | ✅ `/v1/models` | `ANTHROPIC_API_KEY` 或 `env` |
 | OpenAI | `openai` | `https://api.openai.com/v1` | ✅ `/models` | `OPENAI_API_KEY` 或 `env` |
 | OpenAI Responses | `openai_responses` | `https://api.openai.com/v1` | ✅ `/models` | `OPENAI_API_KEY` 或 `env` |
@@ -278,20 +279,21 @@ Kimi Switch 的「设置 → 版本」卡会把本机安装的 `kimi` CLI 版本
 
 | 版本区间 | 状态 |
 | --- | --- |
-| `2.0.2` – `2.8.1` | `current`（2.5.x 与 2.8.x 均完成对应适配验证） |
+| `2.0.2` – `2.9.0` | `current`（2.5.x / 2.8.x / 2.9.0 均完成对应适配验证） |
 | `0.43.1` – `2.0.1` | `outdated` |
 | `0.43.0` | `partial` |
-| `< 0.43.0` 或 `>= 2.8.2` | `unknown` |
+| `< 0.43.0` 或 `>= 2.9.1` | `unknown` |
 
-**当前周期验证范围（2.8.0 / 2.8.1）**：
+**当前周期验证范围（2.9.0）**：
 
-- **新版会话元数据**：`sessions/<id>/state.json` 的 `cwd` / 数字化时间戳、归档 `archived` 字段均兼容；归档/恢复不改变会话目录，旧的物理归档目录 `.kcd-archive/` 仍可识别。
-- **工作区元数据**：名称、root 与时间来自 `projects.json`（schema_version 2），删除空工作区时与 `workspaces.json` 同步；历史 `workspaces.json` 仍作兜底。
-- **用量记录**：`usage.record` 的三种真实 scope（`turn` / `session` / `prediction`）各统计一次，未知 scope 安全跳过；历史 `__secondary__` 副模型记录仍单独归类。
-- **新版模型字段**：`provider_id` / `name` / `aliases` 在 Rust、TS、TOML 间一致往返；身份与 aliases 可编辑。`overrides` 块提供的**有效覆盖值**（如被覆盖的 `max_context_size` / `display_name`）只读展示，不提供编辑——避免用户的编辑被覆盖值遮蔽。
-- **Bedrock 供应商**：仅支持 `type = "bedrock"` 的类型识别与 TOML 往返（无 OpenAI 兼容 `/v1/models` 发现、无静态 key、无内部用量查询）。
+- **`[experimental]` 分桶读写**：2.9.0 把实验开关拆成 `[experimental.cli]` / `[experimental.desktop]` 两个表；读取兼容旧的 `cli = <bool>` 形态，保存时一律写回分桶形态，不会被改写成标量。
+- **实验开关清单与 Beta 主开关**：只暴露 4 个 tui 阶段开关（WaitFor / NotifyUser / Tower / Prompt Prediction），语义与 2.9.0 一致（无默认开启开关）；`KIMI_CODE_EXPERIMENTAL_FLAG` 只作用于 beta 档，Beta 主开关可编辑并能锁定 beta 档开关；`[experimental.desktop]` 与未知键原样保留。
+- **legacy `session-meta` 兜底**：元数据只存在于 `sessions/<workspace>/<id>/session-meta/state.json` 的会话仍可列出、归档与恢复；归档时写回主位置 `state.json` 并删除 legacy 副本。
+- **新能力字符串**：`audio_in`（`audio` 输入模态）与 `dynamically_loaded_tools` 在 models.dev 快照、运行时同步与前端推导三处一致产出，既有 5 种能力推导不变。
+- **kimi 默认 base_url**：`type = "kimi"` 未填 `base_url` 时使用 `https://api.moonshot.ai/v1`，前端不再强制要求显式填写。
+- **OAuth 撤销态**：凭据文件带 `revoked_reason_code` 时视为已撤销，不用它发起任何 API 调用，并给出「会话已撤销，请重新登录」的可执行提示。
 
-> **验证记录**：2.8.0 / 2.8.1 的 `doctor config` 均已通过；隔离临时 home 的 GUI 验证已覆盖供应商切换、会话元数据与归档/恢复、用量统计、模型身份和 overrides 只读展示。aliases 的界面编辑未做 GUI 验证，其写入逻辑由前端和 Rust 单元/集成测试覆盖。
+> **验证记录**：2.9.0 的 `doctor config` 已在隔离临时 home（`KIMI_CODE_HOME`）下通过，夹具覆盖分桶 `[experimental]`、`audio_in` / `dynamically_loaded_tools` 能力与 kimi 默认 base_url 的组合；分桶读写、开关清单、legacy 会话兜底、能力推导、默认 base_url 与撤销态由前端与 Rust 单元/集成测试覆盖。开发版 GUI 已核验：高级设置页按分桶配置正确显示 4 个开关与 Beta 主开关，常规开关卡片按配置显示显式值与「默认」徽标，保存后 `[experimental.cli]` / `[experimental.desktop]` 两桶与常规开关键均完整保留且 `doctor config` 仍通过。Beta 主开关锁定态、legacy 会话归档/恢复与撤销态提示的 GUI 操作未逐项核验，由对应单元/集成测试覆盖。
 
 ## 数据存储位置
 

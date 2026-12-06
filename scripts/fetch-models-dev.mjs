@@ -212,7 +212,9 @@ async function main() {
       if (Array.isArray(input)) {
         if (input.includes("image")) entry.image = true;
         if (input.includes("video")) entry.video = true;
+        if (input.includes("audio")) entry.audio = true;
       }
+      if (m.dynamically_loaded_tools === true) entry.dynamically_loaded_tools = true;
       const cost = pickCost(m.cost);
       if (cost) entry.cost = cost;
       // Thinking tiers / off switch / toggle — see pickReasoningOptions.
@@ -243,6 +245,12 @@ async function main() {
           : {}),
         ...(Array.isArray(input) && input.includes("video")
           ? { video: true }
+          : {}),
+        ...(Array.isArray(input) && input.includes("audio")
+          ? { audio: true }
+          : {}),
+        ...(m.dynamically_loaded_tools === true
+          ? { dynamically_loaded_tools: true }
           : {}),
       });
       modelCount += 1;

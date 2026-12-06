@@ -1,14 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
+  DESKTOP_ONLY_EXPERIMENTAL_FLAGS,
   EXPERIMENTAL_FLAGS,
-  forcedEnvValue,
+  getBetaMaster,
+  getExperimentalDesktopBucket,
   getExperimentalFlags,
   getSecondaryModel,
   getSubagentModelPool,
   getDeprecatedSecondaryModelKeys,
   isExperimentalFlagSet,
-  isFlagLockedByEnv,
   removeSubagentPoolEntry,
+  resolveExperimentalFlag,
+  setBetaMaster,
   setExperimentalFlag,
   setSecondaryModelOnly,
   setSubagentDefault,
@@ -482,99 +485,192 @@ describe("validateSubagentPool", () => {
 // [experimental] — flag registry (kimi-code 0.42.0) + write semantics
 // ---------------------------------------------------------------------------
 
-describe("experimental flag registry", () => {
-  it("mirrors the 2.8.1 v2 registry (6 flags)", () => {
+describe("experimental flag registry (kimi-code 2.9.0)", () => {
+  it("mirrors the tui-stage flags", () => {
     expect(EXPERIMENTAL_FLAGS.map((f) => f.id)).toEqual([
       "wait_for",
-      "worktree",
-      "auto_review",
       "notify_user",
       "tower",
       "prompt_prediction",
     ]);
-    // wait_for is on by default upstream; every other flag is opt-in.
     const byId = (id: string) => EXPERIMENTAL_FLAGS.find((f) => f.id === id)!;
-    expect(byId("wait_for").defaultEnabled).toBe(true);
-    for (const id of ["worktree", "auto_review", "notify_user", "tower", "prompt_prediction"]) {
-      expect(byId(id).defaultEnabled).toBeUndefined();
+    expect(byId("wait_for").stage).toBe("experimental");
+    expect(byId("notify_user").effectTiming).toBe("next-session");
+    expect(byId("tower").effectTiming).toBe("restart");
+    expect(byId("prompt_prediction").stage).toBe("beta");
+    expect(byId("prompt_prediction").envVar).toBe(
+      "KIMI_CODE_EXPERIMENTAL_PROMPT_PREDICTION"
+    );
+  });
+
+  it("has no default-on flag any more", () => {
+    for (const flag of EXPERIMENTAL_FLAGS) {
+      expect(Object.hasOwn(flag, "defaultEnabled")).toBe(false);
     }
-    // Removed upstream: file_history (0.41.0, turn-level file history is
-    // always on), auto_session_title (0.43.0, graduated — AI session titles
-    // are always on, #3749), tool-select and subagent_fork (2.8.x — no flag
-    // left upstream), plus secondary-model / persistence_minidb_readmodel /
-    // remote-control / search_worker (0.42.0 — promoted or moved to dedicated
-    // config, the minidb read-model now lives under [database]), so the
-    // adapter must not mirror them either.
-    for (const id of [
-      "file_history",
-      "auto_session_title",
-      "secondary-model",
-      "persistence_minidb_readmodel",
-      "remote-control",
-      "search_worker",
-      "tool-select",
-      "subagent_fork",
-    ]) {
+  });
+
+  it("drops flags that no longer exist upstream", () => {
+    for (const id of ["worktree", "auto_review", "tool-select", "subagent_fork"]) {
       expect(EXPERIMENTAL_FLAGS.some((f) => f.id === id)).toBe(false);
     }
   });
 
-  it("notify_user is opt-in: no upstream default, own env var", () => {
-    const flag = EXPERIMENTAL_FLAGS.find((f) => f.id === "notify_user");
-    expect(flag?.envVar).toBe("KIMI_CODE_EXPERIMENTAL_NOTIFY_USER");
-    expect(flag?.defaultEnabled).toBeUndefined();
-  });
-
-  it("notify_user is locked by its env var and forced to the env value", () => {
-    const flag = EXPERIMENTAL_FLAGS.find((f) => f.id === "notify_user")!;
-    expect(isFlagLockedByEnv({}, flag)).toBe(false);
-    // A set env var locks the toggle even when it is falsy — it can force
-    // the flag on *or* off.
-    expect(isFlagLockedByEnv({ [flag.envVar]: "0" }, flag)).toBe(true);
-    expect(forcedEnvValue({ [flag.envVar]: "0" }, flag)).toBe(false);
-    expect(forcedEnvValue({ [flag.envVar]: "true" }, flag)).toBe(true);
+  it("lists desktop-only flags separately", () => {
+    expect([...DESKTOP_ONLY_EXPERIMENTAL_FLAGS]).toEqual([
+      "session_mentions",
+      "sidebar_multi_tab",
+      "context_inspector",
+    ]);
   });
 });
 
-describe("setExperimentalFlag", () => {
-  const rawExp = (section: Record<string, unknown>) => ({
-    experimental: section,
+describe("resolveExperimentalFlag", () => {
+  const waitFor = EXPERIMENTAL_FLAGS.find((f) => f.id === "wait_for")!;
+  const prediction = EXPERIMENTAL_FLAGS.find((f) => f.id === "prompt_prediction")!;
+
+  it("defaults to off when nothing is set", () => {
+    expect(resolveExperimentalFlag({}, null, waitFor)).toEqual({
+      on: false,
+      locked: false,
+      source: "default",
+    });
   });
 
-  it("enabling writes true; disabling a default-off flag deletes the key", () => {
-    const on = setExperimentalFlag({}, "worktree", true) as {
+  it("honours an explicit config value in the cli bucket", () => {
+    expect(
+      resolveExperimentalFlag({ experimental: { cli: { wait_for: true } } }, null, waitFor)
+    ).toEqual({ on: true, locked: false, source: "config" });
+  });
+
+  it("locks to the flag's own env var, on or off", () => {
+    expect(
+      resolveExperimentalFlag({}, { [waitFor.envVar]: "0" }, waitFor)
+    ).toEqual({ on: false, locked: true, source: "env" });
+    expect(
+      resolveExperimentalFlag({}, { [waitFor.envVar]: "true" }, waitFor)
+    ).toEqual({ on: true, locked: true, source: "env" });
+  });
+
+  it("does not let the master env turn on experimental-tier flags", () => {
+    expect(
+      resolveExperimentalFlag({}, { KIMI_CODE_EXPERIMENTAL_FLAG: "1" }, waitFor)
+    ).toEqual({ on: false, locked: false, source: "default" });
+  });
+
+  it("forces beta-tier flags on while the beta master switch is on", () => {
+    expect(
+      resolveExperimentalFlag(
+        { experimental: { cli: { prompt_prediction: false } } },
+        { KIMI_CODE_EXPERIMENTAL_FLAG: "1" },
+        prediction
+      )
+    ).toEqual({ on: true, locked: true, source: "beta" });
+    expect(
+      resolveExperimentalFlag({ experimental: { cli: { beta: true } } }, null, prediction)
+    ).toEqual({ on: true, locked: true, source: "beta" });
+  });
+
+  it("keeps beta-tier flags configurable while the master switch is off", () => {
+    expect(
+      resolveExperimentalFlag({ experimental: { cli: { prompt_prediction: true } } }, null, prediction)
+    ).toEqual({ on: true, locked: false, source: "config" });
+  });
+});
+
+describe("experimental section buckets (kimi-code 2.9.0)", () => {
+  it("reads flags from the cli bucket and ignores the desktop bucket", () => {
+    const raw = {
+      experimental: { cli: { wait_for: true }, desktop: { tower: true } },
+    };
+    expect(getExperimentalFlags(raw)).toEqual({ wait_for: true });
+    expect(isExperimentalFlagSet(raw, "wait_for")).toBe(true);
+    expect(isExperimentalFlagSet(raw, "tower")).toBe(false);
+    expect(getExperimentalDesktopBucket(raw)).toEqual({ tower: true });
+  });
+
+  it("still reads a legacy flat section", () => {
+    const raw = { experimental: { wait_for: true, notify_user: true } };
+    expect(getExperimentalFlags(raw)).toEqual({
+      wait_for: true,
+      notify_user: true,
+    });
+  });
+
+  it("never reports a bucket name as a flag", () => {
+    expect(getExperimentalFlags({ experimental: { cli: false } })).toEqual({});
+    expect(isExperimentalFlagSet({ experimental: { cli: false } }, "cli")).toBe(
+      false
+    );
+  });
+
+  it("writes into the cli bucket and preserves the desktop bucket", () => {
+    const raw = {
+      experimental: { cli: { wait_for: true }, desktop: { tower: true } },
+    };
+    const next = setExperimentalFlag(raw, "notify_user", true) as {
       experimental: Record<string, unknown>;
     };
-    expect(on.experimental["worktree"]).toBe(true);
-    const off = setExperimentalFlag(on, "worktree", false) as Record<
-      string,
-      unknown
-    >;
-    expect(off).not.toHaveProperty("experimental"); // empty section dropped
+    expect(next.experimental).toEqual({
+      cli: { wait_for: true, notify_user: true },
+      desktop: { tower: true },
+    });
   });
 
-  it("disabling a default-on flag with explicitFalse writes a literal false", () => {
+  it("folds legacy flat keys into buckets the way upstream does", () => {
     const next = setExperimentalFlag(
-      rawExp({ wait_for: true }),
-      "wait_for",
-      false,
-      { explicitFalse: true }
-    ) as { experimental: Record<string, unknown> };
-    expect(next.experimental.wait_for).toBe(false);
-    expect(isExperimentalFlagSet(next, "wait_for")).toBe(true);
-    expect(getExperimentalFlags(next).wait_for).toBe(false);
-  });
-
-  it("an explicit false coexists with other flags and keeps the section", () => {
-    const next = setExperimentalFlag(
-      rawExp({ wait_for: false }),
+      { experimental: { wait_for: true, notify_user: true } },
       "tower",
-      true,
-      { explicitFalse: true }
+      true
+    ) as { experimental: Record<string, unknown> };
+    // Upstream folds the legacy flat booleans into both buckets
+    // (`notify_user` → cli only), but a flag the CLI surface toggles is
+    // written to the `cli` bucket only — the desktop bucket keeps the values
+    // the fold derived from the legacy keys and is never written to by the
+    // CLI (kimi-code 2.9.0 `apps/kimi-code/src/tui/commands/config.ts:860`
+    // writes `{ experimental: { cli: bucket } }`).
+    expect(next.experimental).toEqual({
+      cli: { wait_for: true, notify_user: true, tower: true },
+      desktop: { wait_for: true },
+    });
+  });
+
+  it("repairs a scalar bucket instead of writing it back", () => {
+    const next = setExperimentalFlag(
+      { experimental: { cli: false } },
+      "tower",
+      true
+    ) as { experimental: Record<string, unknown> };
+    expect(next.experimental).toEqual({ cli: { tower: true } });
+    expect(JSON.stringify(next)).not.toContain('"cli":false');
+  });
+
+  it("disabling deletes the key and drops empty buckets and the section", () => {
+    const on = setExperimentalFlag({}, "tower", true) as {
+      experimental: Record<string, unknown>;
+    };
+    expect(on.experimental).toEqual({ cli: { tower: true } });
+    const off = setExperimentalFlag(on, "tower", false) as Record<string, unknown>;
+    expect(off).not.toHaveProperty("experimental");
+  });
+
+  it("keeps unknown non-boolean keys", () => {
+    const next = setExperimentalFlag(
+      { experimental: { cli: { wait_for: true }, custom: "x" } },
+      "tower",
+      true
     ) as { experimental: Record<string, unknown> };
     expect(next.experimental).toEqual({
-      wait_for: false,
-      tower: true,
+      cli: { wait_for: true, tower: true },
+      custom: "x",
     });
+  });
+
+  it("reads and writes the beta master switch inside the cli bucket", () => {
+    expect(getBetaMaster({})).toBeUndefined();
+    expect(getBetaMaster({ experimental: { cli: { beta: true } } })).toBe(true);
+    const on = setBetaMaster({}, true) as { experimental: Record<string, unknown> };
+    expect(on.experimental).toEqual({ cli: { beta: true } });
+    const off = setBetaMaster(on, undefined) as Record<string, unknown>;
+    expect(off).not.toHaveProperty("experimental");
   });
 });

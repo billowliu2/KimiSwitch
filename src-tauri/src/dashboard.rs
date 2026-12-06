@@ -2200,49 +2200,87 @@ fn state_time_text(value: &serde_json::Value) -> Option<String> {
     DateTime::from_timestamp_millis(ms).map(|dt| dt.to_rfc3339())
 }
 
-fn read_state_safe(session_dir: &Path) -> (Option<String>, Option<String>, Option<String>, Option<String>) {
-    let sp = session_dir.join("state.json");
-    if !sp.exists() { return (None, None, None, None); }
-    if let Ok(content) = fs::read_to_string(&sp) {
-        if let Ok(obj) = serde_json::from_str::<serde_json::Value>(&content) {
-            let title = obj.get("title").and_then(|v| v.as_str().map(str::to_string));
-            // kimi-code v2 writes the working directory under `cwd`; older
-            // builds use `workDir`. Fall back across both, preferring either
-            // when present.
-            let work_dir = ["cwd", "workDir"].iter().find_map(|key| {
-                obj.get(*key).and_then(|v| v.as_str()).map(str::to_string)
-            });
-            let created_at = obj.get("createdAt").and_then(state_time_text);
-            let updated_at = obj.get("updatedAt").and_then(state_time_text);
-            return (title, work_dir, created_at, updated_at);
-        }
+/// Legacy metadata location for cold sessions (`sessionIndexSource.ts`
+/// `META_SCOPE`): the engine reads `<session>/state.json` first and falls back
+/// to `<session>/session-meta/state.json`.
+const LEGACY_META_DIR: &str = "session-meta";
+
+fn state_path_primary(session_dir: &Path) -> PathBuf {
+    session_dir.join("state.json")
+}
+
+fn state_path_legacy(session_dir: &Path) -> PathBuf {
+    session_dir.join(LEGACY_META_DIR).join("state.json")
+}
+
+/// Read the session metadata JSON, preferring the primary path. Returns the
+/// path it came from so writers know whether a legacy copy has to be dropped.
+fn read_state_meta(session_dir: &Path) -> Option<(PathBuf, serde_json::Value)> {
+    for path in [
+        state_path_primary(session_dir),
+        state_path_legacy(session_dir),
+    ] {
+        let Ok(content) = fs::read_to_string(&path) else {
+            continue;
+        };
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(&content) else {
+            continue;
+        };
+        return Some((path, value));
     }
-    (None, None, None, None)
+    None
 }
 
-/// Whether a session is archived per its `state.json` metadata: the
-/// kimi-code v2 engine writes `archived: true` (plus an `archivedAt` epoch-ms
-/// timestamp) when archiving and clears both on restore. Unparseable or
-/// missing state.json counts as not archived (and won't panic).
+fn read_state_safe(
+    session_dir: &Path,
+) -> (
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+) {
+    let Some((_, obj)) = read_state_meta(session_dir) else {
+        return (None, None, None, None);
+    };
+    let title = obj
+        .get("title")
+        .and_then(|v| v.as_str().map(str::to_string));
+    // kimi-code v2 writes the working directory under `cwd`; older
+    // builds use `workDir`. Fall back across both, preferring either
+    // when present.
+    let work_dir = ["cwd", "workDir"]
+        .iter()
+        .find_map(|key| obj.get(*key).and_then(|v| v.as_str().map(str::to_string)));
+    let created_at = obj.get("createdAt").and_then(state_time_text);
+    let updated_at = obj.get("updatedAt").and_then(state_time_text);
+    (title, work_dir, created_at, updated_at)
+}
+
+/// Whether a session is archived per its metadata: the kimi-code v2 engine
+/// writes `archived: true` (plus an `archivedAt` epoch-ms timestamp) when
+/// archiving and clears both on restore. Unparseable or missing metadata
+/// counts as not archived (and won't panic).
 fn read_state_archived(session_dir: &Path) -> bool {
-    let sp = session_dir.join("state.json");
-    let Ok(content) = fs::read_to_string(&sp) else { return false };
-    let Ok(obj) = serde_json::from_str::<serde_json::Value>(&content) else { return false };
-    obj.get("archived").and_then(|v| v.as_bool()).unwrap_or(false)
+    read_state_meta(session_dir)
+        .and_then(|(_, obj)| obj.get("archived").and_then(|v| v.as_bool()))
+        .unwrap_or(false)
 }
 
-/// Set or clear the archived metadata on a session's `state.json`, preserving
-/// every other field. Mirrors upstream kimi-code v2 `SessionMetadata.setArchived`:
 /// archive writes `{ archived: true, archivedAt: Date.now() }` (epoch ms, same
 /// `Date.now()` format as the CLI), restore writes `{ archived: false }` and
 /// drops the `archivedAt` key; `updatedAt` is untouched in both cases.
 /// The write is atomic (tmp file + rename), same pattern as the plugin store.
-/// Missing or malformed state.json returns a descriptive error, never a panic.
+/// A session whose metadata only exists at the legacy location is written to
+/// the primary path and the legacy copy is removed, mirroring upstream
+/// `withColdSessionMeta`. Missing or malformed metadata returns a descriptive
+/// error, never a panic.
 fn set_session_archived_meta(session_dir: &Path, archived: bool) -> Result<(), String> {
-    let sp = session_dir.join("state.json");
-    let content = fs::read_to_string(&sp).map_err(|e| format!("read state.json: {e}"))?;
-    let mut obj: serde_json::Value =
-        serde_json::from_str(&content).map_err(|e| format!("parse state.json: {e}"))?;
+    let (source, mut obj) = read_state_meta(session_dir).ok_or_else(|| {
+        format!(
+            "read state.json: no readable metadata under {}",
+            session_dir.display()
+        )
+    })?;
     let obj = obj
         .as_object_mut()
         .ok_or_else(|| "state.json is not a JSON object".to_string())?;
@@ -2257,9 +2295,13 @@ fn set_session_archived_meta(session_dir: &Path, archived: bool) -> Result<(), S
         obj.remove("archivedAt");
     }
     let out = serde_json::to_string(&obj).map_err(|e| format!("serialize state.json: {e}"))?;
-    let tmp = sp.with_file_name("state.json.tmp");
+    let primary = state_path_primary(session_dir);
+    let tmp = primary.with_file_name("state.json.tmp");
     fs::write(&tmp, out).map_err(|e| format!("write state.json: {e}"))?;
-    fs::rename(&tmp, &sp).map_err(|e| format!("commit state.json: {e}"))?;
+    fs::rename(&tmp, &primary).map_err(|e| format!("commit state.json: {e}"))?;
+    if source != primary {
+        let _ = fs::remove_file(&source);
+    }
     Ok(())
 }
 
@@ -2635,17 +2677,25 @@ fn assert_safe_path(home: &Path, workspace_id: &str, session_id: &str) -> Result
     Ok(candidate)
 }
 
-fn archive_session_cmd(home: &Path, workspace_id: &str, session_id: &str) -> Result<ActionResponse, String> {
+fn archive_session_cmd(
+    home: &Path,
+    workspace_id: &str,
+    session_id: &str,
+) -> Result<ActionResponse, String> {
     let dir = assert_safe_path(home, workspace_id, session_id)?;
-    if !dir.exists() { return Err("session not found".into()); }
+    if !dir.exists() {
+        return Err("session not found".into());
+    }
     // Metadata archive, matching upstream kimi-code v2: write `archived: true`
     // + `archivedAt` into state.json, leave the session directory in place, and
     // do NOT touch session_index.jsonl — archived state is derived from
     // state.json, and the CLI reconciles its own index mirror. A session
-    // without a readable state.json gets a clear error rather than a panic.
-    let sp = dir.join("state.json");
-    if !sp.is_file() {
-        return Err(format!("session {session_id} has no state.json; cannot archive"));
+    // without readable metadata at either location gets a clear error rather
+    // than a panic.
+    if !state_path_primary(&dir).is_file() && !state_path_legacy(&dir).is_file() {
+        return Err(format!(
+            "session {session_id} has no state.json; cannot archive"
+        ));
     }
     set_session_archived_meta(&dir, true)?;
     Ok(ActionResponse {
@@ -3817,6 +3867,84 @@ mod session_tests {
                 .timestamp_millis(),
             1_767_225_600_000
         );
+    }
+
+    fn write_legacy_state(session_dir: &Path) {
+        let dir = session_dir.join("session-meta");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("state.json"),
+            serde_json::to_string(&serde_json::json!({
+                "id": SID,
+                "version": 2,
+                "cwd": "/tmp/legacy",
+                "title": "legacy meta",
+                "createdAt": 1_700_000_000_000u64,
+                "updatedAt": 1_700_000_100_000u64,
+                "archived": false
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn legacy_session_meta_location_is_read() {
+        let (_td, home) = setup_home();
+        let dir = active_dir(&home).join(SID);
+        fs::create_dir_all(&dir).unwrap();
+        write_legacy_state(&dir);
+
+        let result = list_sessions_cmd(&home, "all", None);
+        let row = &result.sessions[0];
+        assert_eq!(row.title.as_deref(), Some("legacy meta"));
+        assert_eq!(row.work_dir.as_deref(), Some("/tmp/legacy"));
+        assert_eq!(row.status, "active");
+    }
+
+    #[test]
+    fn primary_state_wins_over_legacy_meta() {
+        let (_td, home) = setup_home();
+        let dir = active_dir(&home).join(SID);
+        fs::create_dir_all(&dir).unwrap();
+        write_state(&dir, false, None);
+        write_legacy_state(&dir);
+
+        let result = list_sessions_cmd(&home, "all", None);
+        assert_eq!(result.sessions[0].title.as_deref(), Some("test session"));
+        assert_eq!(result.sessions[0].work_dir.as_deref(), Some("/tmp/work"));
+    }
+
+    #[test]
+    fn legacy_archived_flag_is_honoured() {
+        let (_td, home) = setup_home();
+        let dir = active_dir(&home).join(SID);
+        fs::create_dir_all(&dir).unwrap();
+        write_legacy_state(&dir);
+        let legacy = dir.join("session-meta").join("state.json");
+        let mut obj: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&legacy).unwrap()).unwrap();
+        obj["archived"] = serde_json::Value::Bool(true);
+        fs::write(&legacy, serde_json::to_string(&obj).unwrap()).unwrap();
+
+        let result = list_sessions_cmd(&home, "all", None);
+        assert_eq!(result.sessions[0].status, "archived");
+    }
+
+    #[test]
+    fn archiving_a_legacy_meta_session_writes_primary_and_drops_legacy() {
+        let (_td, home) = setup_home();
+        let dir = active_dir(&home).join(SID);
+        fs::create_dir_all(&dir).unwrap();
+        write_legacy_state(&dir);
+
+        archive_session_cmd(&home, WID, SID).unwrap();
+
+        let primary = read_state_json(&dir);
+        assert_eq!(primary["archived"], serde_json::Value::Bool(true));
+        assert!(primary.get("archivedAt").is_some());
+        assert_eq!(primary["title"], "legacy meta");
+        assert!(!dir.join("session-meta").join("state.json").exists());
     }
 }
 

@@ -20,53 +20,118 @@ function isTruthyEnv(value: string | undefined): boolean {
 }
 
 // ---------------------------------------------------------------------------
-// [experimental] — experimental feature flags
+// [experimental] — experimental feature flags (kimi-code 2.9.0)
 // ---------------------------------------------------------------------------
 
+/** Profiles kimi-code 2.9.0 buckets `[experimental]` into (`flagRegistry.ts`). */
+export const EXPERIMENTAL_PROFILES = ["cli", "desktop"] as const;
+export type ExperimentalProfile = (typeof EXPERIMENTAL_PROFILES)[number];
+
+/** Turns on every beta-stage flag (`flag.ts` BETA_MASTER_CONFIG_KEY). */
+export const BETA_MASTER_KEY = "beta";
+
+/** Legacy flat keys that only ever applied to the CLI profile (`flag.ts`). */
+export const LEGACY_CLI_ONLY_KEYS: ReadonlySet<string> = new Set(["notify_user"]);
+
+const PROFILE_SET: ReadonlySet<string> = new Set(EXPERIMENTAL_PROFILES);
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 export interface ExperimentalFlagDef {
-  /** Flag id as stored in config.toml `[experimental]` (e.g. "wait_for"). */
+  /** Flag id as stored in `[experimental.cli]` (e.g. "wait_for"). */
   id: string;
   /** Single-feature env var that can force the flag (locks the UI toggle). */
   envVar: string;
-  /** Feature turned on by default upstream; an absent config key falls back
-   *  to this, while an explicit `false` in `[experimental]` still wins. */
-  defaultEnabled?: boolean;
+  /** kimi-code 2.9.0 stage for the `tui` surface. */
+  stage: "experimental" | "beta";
+  /** When a change takes effect upstream. */
+  effectTiming: "immediate" | "next-session" | "restart";
 }
 
-/** Known experimental flags — mirrors the kimi-code 2.8.1 v2 flag registry
- * (the per-feature flag.ts files under packages/agent-core-v2/src):
- * wait_for, worktree, auto_review, notify_user, tower, prompt_prediction.
- * Removed in 0.43.0: auto_session_title (graduated — AI session titles are
- * always on, #3749). Removed by 2.8.x: tool-select and subagent_fork (no flag
- * left upstream). Removed in 0.42.0: secondary-model, remote-control and
- * search_worker (promoted or dropped upstream — no flag left), and
- * persistence_minidb_readmodel (now controlled by the `[database]` config
- * section). `acp-v2` was removed upstream earlier; `file_history` was
- * removed in kimi-code 0.41.0 (turn-level file history is always on, no
- * flag). Keep the env-var list in sync with `get_experimental_env_status`
- * in src-tauri/src/commands.rs. */
+/**
+ * Flags registered upstream with a `tui` stage — the only ones this app edits.
+ * Mirrors the per-feature flag definitions under
+ * packages/agent-core-v2/src at kimi-code 2.9.0; keep the env-var list in sync
+ * with `EXPERIMENTAL_FLAG_ENV_VARS` in src-tauri/src/commands.rs.
+ */
 export const EXPERIMENTAL_FLAGS: ExperimentalFlagDef[] = [
   {
     id: "wait_for",
     envVar: "KIMI_CODE_EXPERIMENTAL_WAIT_FOR",
-    defaultEnabled: true,
+    stage: "experimental",
+    effectTiming: "immediate",
   },
-  { id: "worktree", envVar: "KIMI_CODE_EXPERIMENTAL_WORKTREE" },
-  { id: "auto_review", envVar: "KIMI_CODE_EXPERIMENTAL_AUTO_REVIEW" },
-  { id: "notify_user", envVar: "KIMI_CODE_EXPERIMENTAL_NOTIFY_USER" },
-  { id: "tower", envVar: "KIMI_CODE_EXPERIMENTAL_TOWER" },
-  { id: "prompt_prediction", envVar: "KIMI_CODE_EXPERIMENTAL_PROMPT_PREDICTION" },
+  {
+    id: "notify_user",
+    envVar: "KIMI_CODE_EXPERIMENTAL_NOTIFY_USER",
+    stage: "experimental",
+    effectTiming: "next-session",
+  },
+  {
+    id: "tower",
+    envVar: "KIMI_CODE_EXPERIMENTAL_TOWER",
+    stage: "experimental",
+    effectTiming: "restart",
+  },
+  {
+    id: "prompt_prediction",
+    envVar: "KIMI_CODE_EXPERIMENTAL_PROMPT_PREDICTION",
+    stage: "beta",
+    effectTiming: "immediate",
+  },
 ];
+
+/** Registered upstream without a `tui` stage: preserved, never edited here. */
+export const DESKTOP_ONLY_EXPERIMENTAL_FLAGS = [
+  "session_mentions",
+  "sidebar_multi_tab",
+  "context_inspector",
+] as const;
 
 export const EXPERIMENTAL_MASTER_ENV = "KIMI_CODE_EXPERIMENTAL_FLAG";
 
 /** Whether the master env var is set to a truthy value. Since kimi-code
- *  0.40.1 it only force-ONs flags that have *no* explicit `[experimental]`
- *  entry (an explicit config value — true or false — outranks it, and the
- *  master env can never force a flag off). It locks no UI toggles; only a
- *  flag's own single-feature env var does. */
+ *  2.9.0 it only applies to the beta tier: it turns the beta master switch
+ *  on, which forces every beta-stage flag on. Experimental-stage flags are
+ *  unaffected. It locks no UI toggle by itself; only a flag's own
+ *  single-feature env var does. */
 export function isMasterEnvOn(env: ExperimentalEnvStatus | null): boolean {
   return isTruthyEnv(env?.[EXPERIMENTAL_MASTER_ENV]);
+}
+
+/** Beta master switch: master env var (beta tier only) or `[experimental.cli] beta`. */
+export function isBetaMasterOn(
+  rawOther: unknown,
+  env: ExperimentalEnvStatus | null
+): boolean {
+  return isTruthyEnv(env?.[EXPERIMENTAL_MASTER_ENV]) || getBetaMaster(rawOther) === true;
+}
+
+export interface ExperimentalFlagState {
+  on: boolean;
+  locked: boolean;
+  source: "env" | "beta" | "config" | "default";
+}
+
+/** Mirror of kimi-code 2.9.0 `flagService.evaluate()` for the `tui` surface. */
+export function resolveExperimentalFlag(
+  rawOther: unknown,
+  env: ExperimentalEnvStatus | null,
+  flag: ExperimentalFlagDef
+): ExperimentalFlagState {
+  if (isFlagLockedByEnv(env, flag)) {
+    return { on: forcedEnvValue(env, flag), locked: true, source: "env" };
+  }
+  if (flag.stage === "beta" && isBetaMasterOn(rawOther, env)) {
+    return { on: true, locked: true, source: "beta" };
+  }
+  const flags = getExperimentalFlags(rawOther);
+  if (Object.hasOwn(flags, flag.id)) {
+    return { on: flags[flag.id] === true, locked: false, source: "config" };
+  }
+  return { on: false, locked: false, source: "default" };
 }
 
 /** Whether a flag's value is overridden by its env var (set & non-empty),
@@ -87,53 +152,131 @@ export function forcedEnvValue(
   return isTruthyEnv(env?.[flag.envVar]);
 }
 
-/** Read `[experimental]` from raw_other: `{ flagId: boolean }`. */
-export function getExperimentalFlags(rawOther: unknown): Record<string, boolean> {
-  const section = asRecord(rawOther)["experimental"];
-  const flags = asRecord(section);
-  const out: Record<string, boolean> = {};
-  for (const [k, v] of Object.entries(flags)) {
-    out[k] = v === true;
+/**
+ * Mirror of kimi-code 2.9.0 `experimentalFromToml`: profile buckets are kept
+ * as-is, legacy flat booleans are folded into the buckets (`notify_user` →
+ * cli only), non-boolean keys survive verbatim. A scalar bucket (`cli = false`)
+ * is preserved here and repaired by `withCliBucket`; it is never reported as a
+ * flag.
+ */
+export function normalizeExperimentalSection(
+  section: unknown
+): Record<string, unknown> {
+  if (!isPlainObject(section)) return {};
+  const out: Record<string, unknown> = {};
+  for (const profile of EXPERIMENTAL_PROFILES) {
+    const raw = section[profile];
+    if (raw === undefined) continue;
+    out[profile] = isPlainObject(raw) ? { ...raw } : raw;
+  }
+  for (const [key, value] of Object.entries(section)) {
+    if (PROFILE_SET.has(key)) continue;
+    if (typeof value !== "boolean") {
+      out[key] = value;
+      continue;
+    }
+    const targets: readonly ExperimentalProfile[] = LEGACY_CLI_ONLY_KEYS.has(key)
+      ? ["cli"]
+      : EXPERIMENTAL_PROFILES;
+    for (const profile of targets) {
+      const existing = out[profile];
+      if (existing === undefined) {
+        out[profile] = { [key]: value };
+      } else if (isPlainObject(existing) && !Object.hasOwn(existing, key)) {
+        existing[key] = value;
+      }
+    }
   }
   return out;
 }
 
-/** Whether a flag is explicitly written in `[experimental]` (true *or* false).
- *  An absent flag falls back to the upstream default (`defaultEnabled`). */
-export function isExperimentalFlagSet(rawOther: unknown, id: string): boolean {
-  return Object.prototype.hasOwnProperty.call(
-    asRecord(asRecord(rawOther)["experimental"]),
-    id
-  );
+function booleanEntries(value: unknown): Record<string, boolean> {
+  const out: Record<string, boolean> = {};
+  if (!isPlainObject(value)) return out;
+  for (const [key, entry] of Object.entries(value)) {
+    if (typeof entry === "boolean") out[key] = entry;
+  }
+  return out;
 }
 
-/** Set one flag in `[experimental]`. Removing all flags drops the section.
- *  Pass `explicitFalse` when deleting the key would NOT express "off" —
- *  i.e. the flag is on by upstream default (`defaultEnabled`) or the master
- *  env force-ons undefined flags — and write a literal `false` instead,
- *  which outranks both under the kimi-code 0.40.1 priority
- *  (single env > explicit config > master env > default). */
+/** Effective CLI flag values (`[experimental.cli]`, legacy flat folded in). */
+export function getExperimentalFlags(rawOther: unknown): Record<string, boolean> {
+  const section = normalizeExperimentalSection(asRecord(rawOther)["experimental"]);
+  return booleanEntries(section["cli"]);
+}
+
+/** `[experimental.desktop]` as written on disk — read-only in this app. */
+export function getExperimentalDesktopBucket(
+  rawOther: unknown
+): Record<string, boolean> {
+  const section = normalizeExperimentalSection(asRecord(rawOther)["experimental"]);
+  return booleanEntries(section["desktop"]);
+}
+
+export function isExperimentalFlagSet(rawOther: unknown, id: string): boolean {
+  return Object.hasOwn(getExperimentalFlags(rawOther), id);
+}
+
+/** `beta` master switch inside `[experimental.cli]`; undefined when unset. */
+export function getBetaMaster(rawOther: unknown): boolean | undefined {
+  const flags = getExperimentalFlags(rawOther);
+  return Object.hasOwn(flags, BETA_MASTER_KEY) ? flags[BETA_MASTER_KEY] : undefined;
+}
+
+function withCliBucket(
+  rawOther: unknown,
+  mutate: (cli: Record<string, unknown>) => void
+): unknown {
+  const root = { ...asRecord(rawOther) };
+  const next: Record<string, unknown> = {
+    ...normalizeExperimentalSection(root["experimental"]),
+  };
+  // A scalar bucket makes the whole section invalid upstream — repair it.
+  for (const profile of EXPERIMENTAL_PROFILES) {
+    const bucket = next[profile];
+    if (bucket !== undefined && !isPlainObject(bucket)) next[profile] = {};
+  }
+  const cli = { ...(next["cli"] as Record<string, unknown> | undefined) };
+  mutate(cli);
+  next["cli"] = cli;
+  for (const profile of EXPERIMENTAL_PROFILES) {
+    const bucket = next[profile];
+    if (isPlainObject(bucket) && Object.keys(bucket).length === 0) {
+      delete next[profile];
+    }
+  }
+  if (Object.keys(next).length === 0) {
+    delete root["experimental"];
+  } else {
+    root["experimental"] = next;
+  }
+  return root;
+}
+
+/**
+ * Set one flag in `[experimental.cli]`. 2.9.0 has no default-on flag and the
+ * master env no longer force-ons experimental-tier flags, so "off" is always
+ * expressed by deleting the key (no `explicitFalse` escape hatch any more).
+ */
 export function setExperimentalFlag(
   rawOther: unknown,
   id: string,
-  enabled: boolean,
-  opts?: { explicitFalse?: boolean }
+  enabled: boolean
 ): unknown {
-  const root = { ...asRecord(rawOther) };
-  const flags = { ...getExperimentalFlags(rawOther) };
-  if (enabled) {
-    flags[id] = true;
-  } else if (opts?.explicitFalse) {
-    flags[id] = false;
-  } else {
-    delete flags[id];
-  }
-  if (Object.keys(flags).length > 0) {
-    root.experimental = flags;
-  } else {
-    delete root.experimental;
-  }
-  return root;
+  return withCliBucket(rawOther, (cli) => {
+    if (enabled) cli[id] = true;
+    else delete cli[id];
+  });
+}
+
+export function setBetaMaster(
+  rawOther: unknown,
+  enabled: boolean | undefined
+): unknown {
+  return withCliBucket(rawOther, (cli) => {
+    if (enabled === undefined) delete cli[BETA_MASTER_KEY];
+    else cli[BETA_MASTER_KEY] = enabled;
+  });
 }
 
 // ---------------------------------------------------------------------------

@@ -198,7 +198,7 @@ export const enTranslations: Record<TranslationKey, string> = {
   backgroundSettings: "Background Tasks ([task])",
   maxRunningTasks: "Max running tasks",
   maxRunningTasksDesc:
-    "Most background tasks running at once; Tower workers and reviewers are capped by it too.",
+    "Maximum number of background tasks running at once. Note: the kimi-code 2.9.0 engine no longer reads this value (Tower concurrency uses a built-in budget); it only affects older versions.",
   keepAliveOnExit: "Keep alive on exit",
   keepAliveOnExitDesc:
     "Keep still-running background tasks when the session ends (off by default).",
@@ -260,7 +260,7 @@ export const enTranslations: Record<TranslationKey, string> = {
     "Let clients auto-generate session titles (on by default; turning it off writes false).",
   repeatBreaker: "Repeat breaker",
   repeatBreakerDesc:
-    "Remind and force-stop on consecutively repeated identical tool calls (on by default). The KIMI_CODE_REPEAT_BREAKER environment variable overrides this setting.",
+    "Warn and force-stop when the same tool call repeats (on by default). Note: since kimi-code 2.9.0 only the env var KIMI_CODE_REPEAT_BREAKER is read (set it to 0 to disable); repeat_breaker in config.toml only affects older versions.",
   disableFeedbackSurvey: "Disable feedback survey",
   disableFeedbackSurveyDesc:
     "Turn off the rating / survey prompt shown when a session ends (the survey is on by default upstream; only a checked box writes disable_feedback_survey = true to config.toml, unchecked leaves the key out).",
@@ -625,25 +625,58 @@ export const enTranslations: Record<TranslationKey, string> = {
 
   // Advanced settings page (WebUI quick open + experimental flags + secondary model)
   subagentSettings: "Advanced Settings",
+  commonSwitches: "Common switches",
+  commonSwitchesHint:
+    "Runtime behaviour switches written to top-level keys or their config.toml sections; a value equal to the upstream default is not written, and env vars always outrank the config.",
+  commonSwitchDefault: "Default",
+  permissionMode: "Default permission mode",
+  permissionModeDesc:
+    "Approval level for new sessions; /permission, /yolo and /auto only affect the current session, this changes the default. Takes effect in new sessions.",
+  permissionModeManual: "Manual",
+  permissionModeAuto: "Auto",
+  permissionModeYolo: "YOLO",
+  telemetrySwitch: "Send anonymous telemetry",
+  telemetrySwitchDesc:
+    "kimi-code anonymous usage statistics (on by default). Turning it off writes telemetry = false and needs a kimi restart; env KIMI_DISABLE_TELEMETRY wins.",
+  planModeSwitch: "Start new sessions in Plan mode",
+  planModeSwitchDesc:
+    "New interactive sessions start in Plan mode (off by default; interactive sessions only, not kimi -p).",
+  mergeSkillsSwitch: "Merge all available skills",
+  mergeSkillsSwitchDesc:
+    "Load skills from every available skill directory (on by default; turning it off writes merge_all_available_skills = false, effective immediately).",
+  builtinSkillsSwitch: "Enable built-in product skills",
+  builtinSkillsSwitchDesc:
+    "Offer the built-in skills that explain Kimi Code itself to the model (on by default). Env KIMI_CODE_BUILTIN_PRODUCT_SKILLS wins.",
+  mcpDeferredSwitch: "Load MCP tools on demand",
+  mcpDeferredSwitchDesc:
+    "MCP tools load only when needed (on by default; off puts every MCP tool into the context at once). New sessions; a per-server deferred setting in mcp.json wins.",
+  tokenCountingStrategy: "Context usage metric",
+  tokenCountingStrategyDesc:
+    "How the status bar and usage views count tokens — display only, compaction is unaffected (default measured+estimated). Env KIMI_TOKEN_COUNTING_STRATEGY wins.",
+  tokenStrategyMixed: "Measured+estimated",
+  tokenStrategyMeasured: "Measured",
+  tokenStrategyEstimated: "Estimated",
   experimentalFlags: "Experimental Features",
   experimentalFlagsHint:
-    "Toggles are written to the [experimental] section of config.toml; env vars take precedence and locked toggles cannot be changed here",
-  flagWorktree: "Subagent Worktree",
-  flagWorktreeDesc: "Run each subagent in its own shared temporary worktree to reduce conflicts with the primary agent's workspace",
+    "Toggles are written to [experimental.cli] in config.toml; a single-feature env var outranks the config and locks its toggle; desktop-only flags are preserved but not editable here",
   flagTower: "Tower Mode",
   flagTowerDesc: "Enable tower mode: coordinate multiple agents on a shared objective (/tower command)",
   flagWaitFor: "WaitFor Tool",
   flagWaitForDesc: "The agent can wait for background tasks to finish within the current turn",
   flagNotifyUser: "NotifyUser tool",
   flagNotifyUserDesc: "Experimental Updates panel: paginated progress messages from the main agent and subagents (off by default)",
-  flagAutoReview: "Auto Review",
-  flagAutoReviewDesc: "Run an automatic code-review pass and apply improvements when a task completes",
   flagPromptPrediction: "Prompt Prediction",
   flagPromptPredictionDesc: "Speculatively pre-compute the next turn's prompt output to speed up completion",
-  flagDefaultOn: "On by default",
+  flagBetaMaster: "Beta master switch",
+  flagBetaMasterDesc:
+    "Forces every beta-stage experimental feature on (currently Prompt Prediction); they cannot be turned off individually",
+  flagRequiresBeta: "Beta",
+  flagEffectRestart: "Restart required",
+  flagEffectNextSession: "Next session",
   lockedByEnv: "Locked by env var",
-  masterEnvOnHint:
-    "KIMI_CODE_EXPERIMENTAL_FLAG is set: flags without an explicit [experimental] entry are forced on; explicit entries in config.toml still win",
+  lockedByBetaMaster: "Locked by the Beta master switch",
+  betaMasterOnHint:
+    "The Beta master switch is on: beta-stage features are forced on; experimental-stage flags are unaffected",
   secondaryModelSection: "Subagent Model (Secondary Model)",
   secondaryModelLabel: "Secondary model",
   secondaryModelUnset: "Not configured",

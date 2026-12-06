@@ -245,6 +245,12 @@ fn build_snapshot(raw: &Value) -> Result<Value, String> {
                 if has("video") {
                     entry.insert("video".into(), Value::Bool(true));
                 }
+                if has("audio") {
+                    entry.insert("audio".into(), Value::Bool(true));
+                }
+            }
+            if m.get("dynamically_loaded_tools").and_then(|x| x.as_bool()) == Some(true) {
+                entry.insert("dynamically_loaded_tools".into(), Value::Bool(true));
             }
             if let Some(cost) = m.get("cost").and_then(|c| c.as_object()) {
                 let mut c = serde_json::Map::new();
@@ -393,6 +399,12 @@ mod tests {
                         "name": "Kimi Image",
                         "limit": { "context": 0, "output": 0 },
                         "modalities": { "input": ["text", "image", "video"] }
+                    },
+                    "kimi-audio": {
+                        "name": "Kimi Audio",
+                        "limit": { "context": 128000, "output": 8192 },
+                        "modalities": { "input": ["text", "audio"] },
+                        "dynamically_loaded_tools": true
                     }
                 }
             },
@@ -444,6 +456,13 @@ mod tests {
         assert_eq!(img["video"], true);
         assert!(img.get("cost").is_none());
         assert!(img.get("efforts").is_none());
+
+        let audio = &obj["moonshotai/kimi-audio"];
+        assert_eq!(audio["context"], 128000);
+        assert_eq!(audio["audio"], true);
+        assert_eq!(audio["dynamically_loaded_tools"], true);
+        assert!(audio.get("image").is_none());
+        assert!(audio.get("video").is_none());
 
         // Explicit false is omitted (same as the mjs script).
         let glm = &obj["zhipuai/glm-5.3"];

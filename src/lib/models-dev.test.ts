@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { applyModelsDevSnapshot, getModelRef } from "./models-dev";
+import { applyModelsDevSnapshot, capabilitiesFromRef, getModelRef } from "./models-dev";
 
 /**
  * models.dev keys are `<provider>/<model>`; a configured model id may be bare,
@@ -42,5 +42,38 @@ describe("getModelRef", () => {
   it("returns undefined for unknown models", () => {
     expect(getModelRef("no-such-model")).toBeUndefined();
     expect(getModelRef("   ")).toBeUndefined();
+  });
+});
+
+describe("capabilitiesFromRef", () => {
+  it("maps models.dev fields to kimi-code 2.9.0 capability strings", () => {
+    expect(
+      capabilitiesFromRef({
+        reasoning: true,
+        tool_call: true,
+        image: true,
+        video: true,
+        audio: true,
+        dynamically_loaded_tools: true,
+      })
+    ).toEqual([
+      "thinking",
+      "tool_use",
+      "image_in",
+      "video_in",
+      "audio_in",
+      "dynamically_loaded_tools",
+    ]);
+  });
+
+  it("omits capabilities the reference does not claim", () => {
+    expect(capabilitiesFromRef({ tool_call: true })).toEqual(["tool_use"]);
+    expect(capabilitiesFromRef({})).toEqual([]);
+  });
+
+  it("still derives always_thinking from effort tiers without an off switch", () => {
+    expect(capabilitiesFromRef({ efforts: ["low", "high"] })).toEqual([
+      "always_thinking",
+    ]);
   });
 });

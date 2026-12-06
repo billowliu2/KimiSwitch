@@ -3,14 +3,14 @@ import { modelProvider, modelWireName } from "./model-effective";
 
 /**
  * Provider types that must have a base_url set in order to function.
- * Anthropic and Vertexai intentionally have no default — they read the
- * agent's CLI environment / SDK defaults, so leaving base_url empty is
- * a valid (and the only) state.
+ * `kimi` is absent on purpose: kimi-code 2.9.0 ships its own default
+ * (`https://api.moonshot.ai/v1`). Anthropic and Vertexai intentionally have
+ * no default — they read the agent's CLI environment / SDK defaults, so
+ * leaving base_url empty is a valid (and the only) state.
  */
 const TYPES_REQUIRING_BASE_URL: ReadonlySet<ProviderType> = new Set<ProviderType>([
   "openai",
   "openai_responses",
-  "kimi",
   "google-genai",
 ]);
 

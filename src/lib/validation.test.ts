@@ -164,4 +164,48 @@ describe("validateProviders — kimi-code 2.8 v2 identity", () => {
     expect(aws).toBeDefined();
     expect(aws!.reasons).toContain("validationBlankModels");
   });
+
+  it("does not require a base_url for kimi (kimi-code 2.9.0 ships a default)", () => {
+    const kimiProvider: Provider = {
+      ...provider("kimi-official"),
+      provider_type: "kimi",
+      api_key: "sk-test",
+      enabled: true,
+    };
+    const models = {
+      "kimi-official/k3": model("kimi-official/k3", {
+        provider_id: "kimi-official",
+        name: "k3",
+      }),
+    };
+    const config: Config = {
+      default_model: null,
+      providers: { "kimi-official": kimiProvider },
+      models,
+    };
+    const issues = validateProviders(config, models, t);
+    expect(
+      issues.find((i) => i.name === "kimi-official")?.reasons ?? []
+    ).not.toContain("validationNoBaseUrl");
+  });
+
+  it("still requires a base_url for openai", () => {
+    const openaiProvider: Provider = {
+      ...provider("openai-x"),
+      api_key: "sk-test",
+      enabled: true,
+    };
+    const models = {
+      "openai-x/m": model("openai-x/m", { provider_id: "openai-x", name: "m" }),
+    };
+    const config: Config = {
+      default_model: null,
+      providers: { "openai-x": openaiProvider },
+      models,
+    };
+    const issues = validateProviders(config, models, t);
+    expect(issues.find((i) => i.name === "openai-x")?.reasons).toContain(
+      "validationNoBaseUrl"
+    );
+  });
 });

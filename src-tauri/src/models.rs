@@ -88,7 +88,11 @@ impl ProviderType {
 
     pub fn default_base_url(&self) -> Option<&'static str> {
         match self {
-            ProviderType::Openai | ProviderType::OpenaiResponses | ProviderType::Kimi => {
+            // kimi-code ships its own default (`KIMI_DEFAULT_BASE_URL` in
+            // packages/core/src/llm/builtin/provider/kimi/protocol.ts); every
+            // other type has none and only reads its `*_BASE_URL` env var.
+            ProviderType::Kimi => Some("https://api.moonshot.ai/v1"),
+            ProviderType::Openai | ProviderType::OpenaiResponses => {
                 Some("https://api.openai.com/v1")
             }
             ProviderType::GoogleGenai => Some("https://generativelanguage.googleapis.com"),
@@ -368,4 +372,37 @@ pub struct DiscoveredModel {
     pub id: String,
     pub display_name: Option<String>,
     pub max_context_size: Option<u64>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_base_urls_match_kimi_code_2_9_0() {
+        assert_eq!(
+            ProviderType::Kimi.default_base_url(),
+            Some("https://api.moonshot.ai/v1")
+        );
+        assert_eq!(
+            ProviderType::Openai.default_base_url(),
+            Some("https://api.openai.com/v1")
+        );
+        assert_eq!(
+            ProviderType::OpenaiResponses.default_base_url(),
+            Some("https://api.openai.com/v1")
+        );
+        assert_eq!(
+            ProviderType::GoogleGenai.default_base_url(),
+            Some("https://generativelanguage.googleapis.com")
+        );
+        for ty in [
+            ProviderType::Anthropic,
+            ProviderType::Vertexai,
+            ProviderType::Bedrock,
+            ProviderType::Unknown("custom".to_string()),
+        ] {
+            assert_eq!(ty.default_base_url(), None, "{ty:?} must have no default");
+        }
+    }
 }

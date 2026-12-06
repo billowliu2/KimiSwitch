@@ -189,7 +189,8 @@ export const zhTranslations = {
   compactionMaxAttemptsHint: "上下文压缩失败后的重试上限，留空或 0 表示不写入该项（上游默认 5）。",
   backgroundSettings: "后台任务（[task]）",
   maxRunningTasks: "最大并发数",
-  maxRunningTasksDesc: "同时运行的最大后台任务数；Tower 的 worker 与 reviewer 也受它限制。",
+  maxRunningTasksDesc:
+    "同时运行的最大后台任务数。注意：kimi-code 2.9.0 的引擎已不再读取此值（Tower 并发由内置预算控制），仅对旧版本生效。",
   keepAliveOnExit: "退出时保持运行",
   keepAliveOnExitDesc: "会话结束时保留仍在运行的后台任务（默认关闭）。",
   bashAutoBackgroundOnTimeout: "超时后自动转后台",
@@ -250,7 +251,7 @@ export const zhTranslations = {
     "允许客户端自动生成会话标题（默认开启；关闭后写入 false）。",
   repeatBreaker: "重复调用拦截",
   repeatBreakerDesc:
-    "连续重复相同工具调用时提醒并强制停止（默认开启）。环境变量 KIMI_CODE_REPEAT_BREAKER 会覆盖本配置。",
+    "连续重复相同工具调用时提醒并强制停止（默认开启）。注意：kimi-code 2.9.0 起只读取环境变量 KIMI_CODE_REPEAT_BREAKER（设为 0 关闭），config.toml 中的 repeat_breaker 仅对旧版本生效。",
   disableFeedbackSurvey: "禁用反馈调查",
   disableFeedbackSurveyDesc:
     "关闭会话结束后的评分 / 调查提示（上游默认开启调查；仅勾选时向 config.toml 写入 disable_feedback_survey = true，未勾选则不写入该键）。",
@@ -611,25 +612,59 @@ export const zhTranslations = {
 
   // Advanced settings page (WebUI quick open + experimental flags + secondary model)
   subagentSettings: "高级设置",
+  // Advanced settings page — common switches (runtime behaviour, kimi-code 2.9.0)
+  commonSwitches: "常规开关",
+  commonSwitchesHint:
+    "运行行为类开关，写入 config.toml 顶层或对应配置段；等于上游默认值时不写入，环境变量始终优先于配置。",
+  commonSwitchDefault: "默认",
+  permissionMode: "新会话权限模式",
+  permissionModeDesc:
+    "新会话默认的审批强度；/permission、/yolo、/auto 只影响当前会话，这里改的是默认值。新会话生效。",
+  permissionModeManual: "手动确认",
+  permissionModeAuto: "自动",
+  permissionModeYolo: "YOLO",
+  telemetrySwitch: "发送匿名遥测",
+  telemetrySwitchDesc:
+    "kimi-code 匿名使用统计（默认开启）。关闭后写入 telemetry = false，需重启 kimi 生效；环境变量 KIMI_DISABLE_TELEMETRY 优先。",
+  planModeSwitch: "新会话默认 Plan 模式",
+  planModeSwitchDesc:
+    "新开的交互会话默认进入 Plan 模式（默认关闭；仅交互会话，kimi -p 不适用）。",
+  mergeSkillsSwitch: "合并全部可用技能",
+  mergeSkillsSwitchDesc:
+    "加载所有可用技能目录中的技能（默认开启；关闭后写入 merge_all_available_skills = false，立即生效）。",
+  builtinSkillsSwitch: "启用内置产品技能",
+  builtinSkillsSwitchDesc:
+    "把介绍 Kimi Code 自身用法的内置技能提供给模型（默认开启）。环境变量 KIMI_CODE_BUILTIN_PRODUCT_SKILLS 优先。",
+  mcpDeferredSwitch: "MCP 工具按需加载",
+  mcpDeferredSwitchDesc:
+    "MCP 工具默认延迟到需要时再加载（默认开启；关闭后所有 MCP 工具一次性进入上下文）。新会话生效；mcp.json 中单个服务器的 deferred 设置优先。",
+  tokenCountingStrategy: "上下文用量口径",
+  tokenCountingStrategyDesc:
+    "状态栏与用量显示的 token 统计方式，仅影响显示、不影响压缩（默认 实测+估算）。环境变量 KIMI_TOKEN_COUNTING_STRATEGY 优先。",
+  tokenStrategyMixed: "实测+估算",
+  tokenStrategyMeasured: "仅实测",
+  tokenStrategyEstimated: "仅估算",
   experimentalFlags: "实验功能开关",
   experimentalFlagsHint:
-    "开关写入 config.toml 的 [experimental] 节；环境变量优先级更高，被锁定的开关无法在此修改",
-  flagWorktree: "子代理工作区",
-  flagWorktreeDesc: "每个子代理在共享临时工作区中运行，减少与主代理工作区的冲突",
+    "开关写入 config.toml 的 [experimental.cli]；单功能环境变量优先于配置，被锁定的开关无法在此修改；桌面端专属开关保留原值不在此编辑",
   flagTower: "Tower 模式",
   flagTowerDesc: "启用 Tower 多智能体协同模式（/tower 命令切换）",
   flagWaitFor: "WaitFor 工具",
   flagWaitForDesc: "代理可在当前回合内等待后台任务完成，而无需结束回合再被唤醒",
   flagNotifyUser: "NotifyUser 工具",
   flagNotifyUserDesc: "实验性 Updates 面板：分页展示主代理与子代理的进度消息（默认关闭）",
-  flagAutoReview: "Auto Review",
-  flagAutoReviewDesc: "任务结束后自动运行一轮代码审查并应用改进建议",
   flagPromptPrediction: "Prompt Prediction",
   flagPromptPredictionDesc: "并发预取下一条消息的提示输出来加速补全",
-  flagDefaultOn: "默认开启",
+  flagBetaMaster: "Beta 主开关",
+  flagBetaMasterDesc:
+    "开启后 beta 档实验功能全部强制启用（当前为 Prompt Prediction），无法单独关闭",
+  flagRequiresBeta: "Beta",
+  flagEffectRestart: "重启后生效",
+  flagEffectNextSession: "新会话生效",
   lockedByEnv: "被环境变量锁定",
-  masterEnvOnHint:
-    "KIMI_CODE_EXPERIMENTAL_FLAG 已设置：未显式配置的实验项将被强制开启；config.toml 中的显式配置优先生效",
+  lockedByBetaMaster: "被 Beta 主开关锁定",
+  betaMasterOnHint:
+    "Beta 主开关已开启：beta 档功能强制启用；experimental 档不受影响",
   secondaryModelSection: "子代理模型（次主力模型）",
   secondaryModelLabel: "次主力模型",
   secondaryModelUnset: "未配置",
