@@ -10,7 +10,7 @@ export type Lang = "zh" | "en";
 
 /** Release the site advertises. `assets()` in sections/Download.tsx builds the
  *  per-platform download URLs from it, so a version bump is a one-line change. */
-export const VERSION = "0.9.1";
+export const VERSION = "0.9.3";
 export const VERSION_TAG = `v${VERSION}`;
 
 const zh = {
@@ -90,7 +90,7 @@ const zh = {
         tab: "高级设置",
         title: "WebUI、模型数据与子代理",
         desc: "新版 Kimi Code WebUI 可在应用内独立窗口打开；models.dev 参考数据可在线同步或恢复内置快照；子代理模型逐条指定路由。",
-        points: ["WebUI：应用内窗口 / 系统浏览器", "models.dev 在线同步与内置数据回滚", "子代理模型池，逐条填写路由描述", "实验功能开关集中管理"],
+        points: ["WebUI：应用内窗口 / 系统浏览器", "models.dev 在线同步与内置数据回滚", "子代理模型池，逐条填写路由描述", "常规开关与实验功能开关集中管理"],
       },
       {
         id: "settings-about",
@@ -259,6 +259,25 @@ const zh = {
     syncedNote: "数据已同步 GitHub Releases",
     fallbackNote: "内置版本记录",
     entries: [
+      {
+        version: "v0.9.3",
+        date: "2026-12-06",
+        items: [
+          "适配 Kimi Code 2.9.0 实验开关分桶：读写只落 [experimental.cli]，desktop 桶与未知键原样保留，不再写出会被上游判非法的标量；开关清单同步为 WaitFor、NotifyUser、Tower、Prompt Prediction，移除上游已删除的 Worktree / Auto Review，新增 Beta 主开关",
+          "高级设置页「实验功能开关」前新增「常规开关」卡片：新会话权限模式、匿名遥测、Plan 模式、技能合并、内置技能、MCP 按需加载、上下文用量口径集中管理，等于默认值不写入",
+          "会话兜底读取旧位置 session-meta/state.json，归档写回主位置并删除旧副本；kimi 默认 base_url 对齐 api.moonshot.ai 且不再强制填写",
+          "模型能力推导新增 audio_in 与 dynamically_loaded_tools；OAuth 识别 revoked_reason_code，已撤销凭据不再用于用量查询并提示重新登录",
+          "版本状态：2.0.2–2.9.0 为 current，2.9.1 及以上默认 unknown；models.dev 同步至 2026-12-06（9,883 模型 / 327 供应商，825 个新增 audio 输入标记）",
+        ],
+      },
+      {
+        version: "v0.9.2",
+        date: "2026-11-29",
+        items: [
+          "模型映射恢复紧凑表格布局，移除「供应商」与「别名」列；2.8 的 provider_id / name / aliases 往返逻辑不变，已有别名数据不受影响",
+          "models.dev 同步至 2026-11-28：模型 8,967 → 10,101，供应商 235 → 327",
+        ],
+      },
       {
         version: "v0.9.1",
         date: "2026-11-27",
@@ -500,7 +519,7 @@ const zh = {
     changelog: {
       title: "更新日志 - Kimi Switch",
       description:
-        "Kimi Switch 更新日志：每个版本的重要变更记录，含 v0.9.1 的 Kimi Code 2.8 会话、用量与模型配置适配，同步自 GitHub Releases。",
+        "Kimi Switch 更新日志：每个版本的重要变更记录，含 v0.9.3 的 Kimi Code 2.9.0 实验开关分桶适配与常规开关卡片，同步自 GitHub Releases。",
     },
     download: {
       title: "下载 - Kimi Switch",
@@ -609,7 +628,7 @@ const en: Dict = {
         tab: "Advanced settings",
         title: "WebUI, model data and subagents",
         desc: "The new Kimi Code WebUI opens in its own in-app window; the models.dev reference data can sync online or revert to the bundled snapshot; subagent routing is set per entry.",
-        points: ["WebUI in an in-app window or the system browser", "models.dev online sync and bundled-data rollback", "Subagent model pool with routing notes", "Experimental flags in one place"],
+        points: ["WebUI in an in-app window or the system browser", "models.dev online sync and bundled-data rollback", "Subagent model pool with routing notes", "Common and experimental flags in one place"],
       },
       {
         id: "settings-about",
@@ -778,6 +797,25 @@ const en: Dict = {
     syncedNote: "Synced from GitHub Releases",
     fallbackNote: "Bundled release notes",
     entries: [
+      {
+        version: "v0.9.3",
+        date: "2026-12-06",
+        items: [
+          "Adapt to Kimi Code 2.9.0 experimental bucketing: reads and writes target [experimental.cli] only, keeping the desktop bucket and unknown keys intact instead of emitting scalars the upstream rejects; the flag list is now WaitFor, NotifyUser, Tower and Prompt Prediction, Worktree / Auto Review are gone, and a new Beta master switch joins",
+          "A new Common switches card above the experimental flags centralizes seven run-behavior toggles: new-session permission mode, anonymous telemetry, Plan mode, skill merge, bundled skills, on-demand MCP loading and context usage accounting; values equal to the default are not written",
+          "Sessions fall back to the legacy session-meta/state.json location when reading, and archiving writes back to the primary state.json; the kimi default base_url aligns with api.moonshot.ai and is no longer mandatory",
+          "Capability inference gains audio_in and dynamically_loaded_tools; OAuth recognizes revoked_reason_code so revoked credentials skip usage queries and prompt a re-login",
+          "Version status: 2.0.2–2.9.0 is current, 2.9.1 and newer default to unknown; models.dev synced to 2026-12-06 (9,883 models / 327 providers, 825 new audio-input modality flags)",
+        ],
+      },
+      {
+        version: "v0.9.2",
+        date: "2026-11-29",
+        items: [
+          "Model mapping returns to the compact table layout with the provider and aliases columns removed; the 2.8 provider_id / name / aliases round-trip is unchanged and existing aliases are preserved",
+          "models.dev synced to 2026-11-28: models grow from 8,967 to 10,101 and providers from 235 to 327",
+        ],
+      },
       {
         version: "v0.9.1",
         date: "2026-11-27",
@@ -1019,7 +1057,7 @@ const en: Dict = {
     changelog: {
       title: "Changelog - Kimi Switch",
       description:
-        "Kimi Switch changelog: notable changes in every release, including the v0.9.1 Kimi Code 2.8 session, usage and model-config adaptation, synced from GitHub Releases.",
+        "Kimi Switch changelog: notable changes in every release, including the v0.9.3 Kimi Code 2.9.0 experimental bucketing and common switches card, synced from GitHub Releases.",
     },
     download: {
       title: "Download - Kimi Switch",
