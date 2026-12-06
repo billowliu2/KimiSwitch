@@ -6,6 +6,20 @@
 
 ---
 
+## v0.9.3 (2026-12-06)
+
+Kimi Code 2.9.0 适配版，并新增「常规开关」卡片。
+
+- **实验开关**：适配 2.9.0 的 `[experimental.cli]` / `[experimental.desktop]` 分桶结构——读写只落 `cli` 桶，`desktop` 桶与未知键原样保留，不再写出会让整段配置被上游判为非法的标量；开关清单同步为 `wait_for` / `notify_user` / `tower` / `prompt_prediction`，新增 Beta 主开关（含阶段与生效时机徽标），移除上游已不存在的 `worktree` / `auto_review`
+- **常规开关卡片**：高级设置页实验开关之前集中 7 项运行行为开关——新会话权限模式、匿名遥测、Plan 模式、合并全部可用技能、启用内置产品技能、MCP 工具按需加载、上下文用量口径；等于上游默认值时不写入
+- **会话**：兜底读取旧位置 `session-meta/state.json`，归档时写回主位置并清理旧副本，与上游一致
+- **模型**：能力推导新增 `audio_in` / `dynamically_loaded_tools`；`kimi` 类型默认 base_url 对齐上游 `https://api.moonshot.ai/v1`，不再强制填写
+- **OAuth**：识别 2.9.0 的 `revoked_reason_code`，已撤销的凭据不再用于任何请求
+- **文案修正**：`repeat_breaker` 与 `[task] max_running_tasks` 的描述如实说明 2.9.0 下已不生效（前者仅环境变量、后者被引擎忽略）
+- **版本状态**：2.0.2–2.9.0 标为 current，2.9.1 及以上默认 unknown
+- **models.dev**：快照同步至 2026-12-06（9,883 模型 / 327 供应商），新增 825 个模型的 `audio` 输入模态标记
+- 测试：前端 246 项、Rust 260 项通过；`tsc`、生产构建、`kimi doctor config`（2.9.0）与开发版 GUI 保存链路核验通过
+
 ## v0.9.2 (2026-11-29)
 
 模型映射布局修复与 models.dev 数据同步版。
