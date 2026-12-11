@@ -10,7 +10,7 @@ export type Lang = "zh" | "en";
 
 /** Release the site advertises. `assets()` in sections/Download.tsx builds the
  *  per-platform download URLs from it, so a version bump is a one-line change. */
-export const VERSION = "0.9.3";
+export const VERSION = "0.9.4";
 export const VERSION_TAG = `v${VERSION}`;
 
 const zh = {
@@ -259,6 +259,15 @@ const zh = {
     syncedNote: "数据已同步 GitHub Releases",
     fallbackNote: "内置版本记录",
     entries: [
+      {
+        version: "v0.9.4",
+        date: "2026-12-11",
+        items: [
+          "适配 Kimi Code 2.10.0：实验功能开关新增「合并 Read 工具」（read_media_merged，档位 experimental、新会话生效，环境变量 KIMI_CODE_EXPERIMENTAL_READ_MEDIA_MERGED），开启后用单个 Read 工具读取文本、图片与视频，上游不再单独提供 ReadMediaFile 工具",
+          "上游 2.10.0 移除全局全文搜索（/api/v1/search 与 global_search、search、search_sync_session_cap、search_sync_debounce_ms 四个键），「全局设置 → 会话数据库」卡片及其读写逻辑随之移除；[database] 段仍按 rawOther 透传，base 键与老配置残留键不会被误删",
+          "版本状态基线抬到 2.10.0：2.0.2–2.10.0 为 current（已适配），2.10.1 及以上默认 unknown；本版无 models.dev 数据更新",
+        ],
+      },
       {
         version: "v0.9.3",
         date: "2026-12-06",
@@ -519,7 +528,7 @@ const zh = {
     changelog: {
       title: "更新日志 - Kimi Switch",
       description:
-        "Kimi Switch 更新日志：每个版本的重要变更记录，含 v0.9.3 的 Kimi Code 2.9.0 实验开关分桶适配与常规开关卡片，同步自 GitHub Releases。",
+        "Kimi Switch 更新日志：每个版本的重要变更记录，含 v0.9.4 的 Kimi Code 2.10.0 适配（合并 Read 工具实验开关、移除已废弃的全局搜索配置），同步自 GitHub Releases。",
     },
     download: {
       title: "下载 - Kimi Switch",
@@ -798,6 +807,15 @@ const en: Dict = {
     fallbackNote: "Bundled release notes",
     entries: [
       {
+        version: "v0.9.4",
+        date: "2026-12-11",
+        items: [
+          "Adapt to Kimi Code 2.10.0: the experimental flags list gains Merged Read tool (read_media_merged, experimental tier, applies to new sessions, env var KIMI_CODE_EXPERIMENTAL_READ_MEDIA_MERGED); when enabled a single Read tool handles text, images and video and the separate ReadMediaFile tool is no longer offered",
+          "Upstream 2.10.0 drops global full-text search (/api/v1/search plus the global_search, search, search_sync_session_cap and search_sync_debounce_ms keys), so the Session database card in Global settings and its read/write logic are removed; the [database] section still passes through as rawOther, keeping the base key and leftover keys from older configs intact",
+          "Version baseline moves to 2.10.0: 2.0.2–2.10.0 is current (fully supported), 2.10.1 and newer default to unknown; no models.dev data update in this release",
+        ],
+      },
+      {
         version: "v0.9.3",
         date: "2026-12-06",
         items: [
@@ -1057,7 +1075,7 @@ const en: Dict = {
     changelog: {
       title: "Changelog - Kimi Switch",
       description:
-        "Kimi Switch changelog: notable changes in every release, including the v0.9.3 Kimi Code 2.9.0 experimental bucketing and common switches card, synced from GitHub Releases.",
+        "Kimi Switch changelog: notable changes in every release, including the v0.9.4 Kimi Code 2.10.0 adaptation (merged Read tool flag, removal of the deprecated global search config), synced from GitHub Releases.",
     },
     download: {
       title: "Download - Kimi Switch",
