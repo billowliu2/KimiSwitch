@@ -6,6 +6,15 @@
 
 ---
 
+## v0.9.4 (2026-12-11)
+
+Kimi Code 2.10.0 适配版。
+
+- **实验开关**：新增 `read_media_merged`（合并 Read 工具），接入「高级设置 → 实验功能开关」列表（Tower 之后、Prompt Prediction 之前），档位 experimental、新会话生效，环境变量 `KIMI_CODE_EXPERIMENTAL_READ_MEDIA_MERGED`；开启后模型用单个 Read 工具读取文本、图片与视频，不再单独提供 ReadMediaFile 工具
+- **移除废弃配置**：上游 2.10.0 删除全局全文搜索，移除「全局设置 → 会话数据库」卡片及其读写逻辑（`global_search` / `search` / `search_sync_session_cap` / `search_sync_debounce_ms` 四个键）；`[database]` 段仍按 rawOther 透传，上游保留的 `base` 键与老配置残留键不会被误删
+- **版本状态**：适配基线抬到 2.10.0，2.0.2–2.10.0 标为 current，2.10.1 及以上默认 unknown
+- 测试：前端 248 项、Rust 260 项通过；`tsc`、本机 Kimi Code 2.10.0 `kimi doctor config` 与开发版 GUI 核验通过
+
 ## v0.9.3 (2026-12-06)
 
 Kimi Code 2.9.0 适配版，并新增「常规开关」卡片。
