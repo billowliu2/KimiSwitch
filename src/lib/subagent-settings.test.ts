@@ -485,18 +485,21 @@ describe("validateSubagentPool", () => {
 // [experimental] — flag registry (kimi-code 0.42.0) + write semantics
 // ---------------------------------------------------------------------------
 
-describe("experimental flag registry (kimi-code 2.9.0)", () => {
+describe("experimental flag registry (kimi-code 2.10.0)", () => {
   it("mirrors the tui-stage flags", () => {
     expect(EXPERIMENTAL_FLAGS.map((f) => f.id)).toEqual([
       "wait_for",
       "notify_user",
       "tower",
+      "read_media_merged",
       "prompt_prediction",
     ]);
     const byId = (id: string) => EXPERIMENTAL_FLAGS.find((f) => f.id === id)!;
     expect(byId("wait_for").stage).toBe("experimental");
     expect(byId("notify_user").effectTiming).toBe("next-session");
     expect(byId("tower").effectTiming).toBe("restart");
+    expect(byId("read_media_merged").stage).toBe("experimental");
+    expect(byId("read_media_merged").effectTiming).toBe("next-session");
     expect(byId("prompt_prediction").stage).toBe("beta");
     expect(byId("prompt_prediction").envVar).toBe(
       "KIMI_CODE_EXPERIMENTAL_PROMPT_PREDICTION"

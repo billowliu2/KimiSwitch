@@ -106,7 +106,7 @@ export function AgentSettingsPanel({ rawOther, onChange, models, defaultModel }:
     update({ task: { ...settings.task, ...patch } });
   };
 
-  const updateScalar = <K extends "workspace" | "database" | "mcp" | "read">(
+  const updateScalar = <K extends "workspace" | "mcp" | "read">(
     key: K,
     patch: Partial<NonNullable<AgentSettings[K]>>
   ) => {
@@ -345,21 +345,6 @@ export function AgentSettingsPanel({ rawOther, onChange, models, defaultModel }:
             {t("workspaceRequireTrustWarning")}
           </p>
         )}
-      </Card>
-
-      <Card title={t("databaseSettings")}>
-        {/* kimi-code 2.5.0: `[database] global_search` now defaults to false
-            (it used to be on), so only a checked box writes the key. */}
-        <Checkbox
-          label={t("databaseGlobalSearch")}
-          checked={settings.database?.global_search ?? false}
-          onChange={(checked) =>
-            updateScalar("database", { global_search: checked })
-          }
-        />
-        <p className="text-xs text-content-muted">
-          {t("databaseGlobalSearchDesc")}
-        </p>
       </Card>
 
       <Card title={t("mcpSettings")}>

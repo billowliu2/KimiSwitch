@@ -232,10 +232,6 @@ export const enTranslations: Record<TranslationKey, string> = {
     "When on (the default), the first launch in an untrusted workspace asks for a trust confirmation and records it. An absent key already means on, so only turning it off writes require_trust = false.",
   workspaceRequireTrustWarning:
     "Security notice: turning this off skips the workspace trust prompt, so project-level MCP servers and other trust-gated project config load without confirmation. Only disable it when every workspace you open is trustworthy. It does not change permission modes, tool approvals, or the dangerous-command guard.",
-  databaseSettings: "Session Database",
-  databaseGlobalSearch: "Build the global full-text search index",
-  databaseGlobalSearchDesc:
-    "Builds the global search index and exposes the search endpoint (off by default since kimi-code 2.5.0). While off, no session scan and no search worker runs; only a checked box writes global_search = true. The KIMI_CODE_GLOBAL_SEARCH environment variable overrides this setting.",
   mcpSettings: "MCP Connections",
   mcpReconnectInitialDelayMs: "Initial reconnect delay (ms)",
   mcpReconnectInitialDelayMsDesc:
@@ -665,6 +661,8 @@ export const enTranslations: Record<TranslationKey, string> = {
   flagWaitForDesc: "The agent can wait for background tasks to finish within the current turn",
   flagNotifyUser: "NotifyUser tool",
   flagNotifyUserDesc: "Experimental Updates panel: paginated progress messages from the main agent and subagents (off by default)",
+  flagReadMediaMerged: "Merged Read tool",
+  flagReadMediaMergedDesc: "Give the model a single Read tool for text, images, and videos instead of a separate ReadMediaFile tool (takes effect in new sessions)",
   flagPromptPrediction: "Prompt Prediction",
   flagPromptPredictionDesc: "Speculatively pre-compute the next turn's prompt output to speed up completion",
   flagBetaMaster: "Beta master switch",

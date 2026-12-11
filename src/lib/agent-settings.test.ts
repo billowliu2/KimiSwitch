@@ -493,3 +493,28 @@ describe("permission.dangerous_command_guard", () => {
     expect(on.permission).toEqual({ dangerous_command_guard: true });
   });
 });
+
+// ---------------------------------------------------------------------------
+// `[database]` (kimi-code 2.10.0 dropped `global_search`): the section is no
+// longer modeled, so it must ride through saves untouched.
+// ---------------------------------------------------------------------------
+
+describe("[database] pass-through", () => {
+  it("carries the section through an unrelated save verbatim", () => {
+    const raw = {
+      database: { base: true, global_search: true },
+      thinking: { keep: "all" },
+    };
+    const next = setAgentSettings(raw, {
+      thinking: { effort: "high" },
+    }) as { database?: unknown };
+    expect(next.database).toEqual({ base: true, global_search: true });
+  });
+
+  it("does not create the section when the config has none", () => {
+    const next = setAgentSettings({}, {
+      thinking: { effort: "high" },
+    }) as Record<string, unknown>;
+    expect(next).not.toHaveProperty("database");
+  });
+});

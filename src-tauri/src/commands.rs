@@ -2057,11 +2057,13 @@ fn semver_triple(version: &str) -> Option<(u32, u32, u32)> {
 }
 
 /// Adaptation baseline against the kimi-code CLI:
+///   2.10.0       verified end to end ("current"; adds the read_media_merged
+///                experimental flag on top of the 2.9.0 baseline below)
 ///   2.9.0        verified end to end ("current"; bucketed [experimental],
 ///                legacy session-meta fallback, audio/dynamic-tool capabilities,
 ///                kimi default base_url, revoked OAuth tombstone)
 ///   2.0.2–2.8.1  supported ("current"; earlier config baselines)
-///   >= 2.9.1     unverified — default to "unknown", never auto-"current"
+///   >= 2.10.1    unverified — default to "unknown", never auto-"current"
 ///   >= 0.43.1 quota parsing moved upstream — upgrade KimiSwitch ("outdated")
 ///   >= 0.43.0 the auto_session_title flag is gone ("partial")
 ///   <  0.43.0 untested ("unknown")
@@ -2073,7 +2075,7 @@ fn kimi_code_status(installed: Option<&str>) -> &'static str {
         return "not_installed";
     };
     match semver_triple(version) {
-        Some(t) if t > (2, 9, 0) => "unknown",
+        Some(t) if t > (2, 10, 0) => "unknown",
         Some(t) if t >= (2, 0, 2) => "current",
         Some(t) if t >= (0, 43, 1) => "outdated",
         Some(t) if t >= (0, 43, 0) => "partial",
@@ -2264,7 +2266,9 @@ mod kimi_code_version_tests {
         assert_eq!(kimi_code_status(Some("2.8.1")), "current");
         assert_eq!(kimi_code_status(Some("2.8.2")), "current");
         assert_eq!(kimi_code_status(Some("2.9.0")), "current");
-        assert_eq!(kimi_code_status(Some("2.9.1")), "unknown");
+        assert_eq!(kimi_code_status(Some("2.9.1")), "current");
+        assert_eq!(kimi_code_status(Some("2.10.0")), "current");
+        assert_eq!(kimi_code_status(Some("2.10.1")), "unknown");
         assert_eq!(kimi_code_status(Some("3.0.0")), "unknown");
         assert_eq!(kimi_code_status(Some("0.43.1")), "outdated");
         assert_eq!(kimi_code_status(Some("2.0.1")), "outdated");
@@ -2459,11 +2463,12 @@ pub async fn kimi_oauth_poll(
 /// `KIMI_CODE_LEGACY_FLAG` are probed too — the latter lets AgentSettingsPanel
 /// decide whether to dual-write the v1 engine's loop_control keys.
 ///
-/// As of Kimi Code 2.9.0 the upstream registry holds 7 flags, 4 of which have
-/// a `tui` stage: wait_for, notify_user, tower, prompt_prediction. The other
-/// three (session_mentions, sidebar_multi_tab, context_inspector) are
-/// desktop/web-only and are not editable in this app, so their env vars are
-/// not probed. `worktree` and `auto_review` no longer exist upstream.
+/// As of Kimi Code 2.10.0 the upstream registry holds 8 flags, 5 of which have
+/// a `tui` stage: wait_for, notify_user, tower, prompt_prediction,
+/// read_media_merged. The other three (session_mentions, sidebar_multi_tab,
+/// context_inspector) are desktop/web-only and are not editable in this app, so
+/// their env vars are not probed. `worktree` and `auto_review` no longer exist
+/// upstream.
 ///
 /// Non-flag probes: `KIMI_CODE_LEGACY_FLAG` (v1 engine switch) and
 /// `KIMI_CODE_WATCH` (kimi-code 2.0.1+ `[watch] enabled` override) are not
@@ -2476,10 +2481,14 @@ pub async fn kimi_oauth_poll(
 ///
 /// Truthy values per the CLI: `1` / `true` / `yes` / `on` (case-insensitive);
 /// the raw values are returned and the truthy check happens on the frontend.
-static EXPERIMENTAL_FLAG_ENV_VARS: [(&str, &str); 4] = [
+static EXPERIMENTAL_FLAG_ENV_VARS: [(&str, &str); 5] = [
     ("wait_for", "KIMI_CODE_EXPERIMENTAL_WAIT_FOR"),
     ("notify_user", "KIMI_CODE_EXPERIMENTAL_NOTIFY_USER"),
     ("tower", "KIMI_CODE_EXPERIMENTAL_TOWER"),
+    (
+        "read_media_merged",
+        "KIMI_CODE_EXPERIMENTAL_READ_MEDIA_MERGED",
+    ),
     (
         "prompt_prediction",
         "KIMI_CODE_EXPERIMENTAL_PROMPT_PREDICTION",
@@ -2488,12 +2497,13 @@ static EXPERIMENTAL_FLAG_ENV_VARS: [(&str, &str); 4] = [
 
 #[tauri::command]
 pub fn get_experimental_env_status() -> HashMap<String, String> {
-    const VARS: [(&str, &str); 7] = [
-        // The four [experimental.cli] feature flags.
+    const VARS: [(&str, &str); 8] = [
+        // The five [experimental.cli] feature flags.
         EXPERIMENTAL_FLAG_ENV_VARS[0],
         EXPERIMENTAL_FLAG_ENV_VARS[1],
         EXPERIMENTAL_FLAG_ENV_VARS[2],
         EXPERIMENTAL_FLAG_ENV_VARS[3],
+        EXPERIMENTAL_FLAG_ENV_VARS[4],
         // Non-flag probes consumed by the frontend:
         ("master", "KIMI_CODE_EXPERIMENTAL_FLAG"),
         ("legacy", "KIMI_CODE_LEGACY_FLAG"),
@@ -2517,13 +2527,14 @@ mod experimental_env_probe_tests {
     use super::*;
 
     #[test]
-    fn experimental_env_probe_matches_kimi_code_2_9_0() {
+    fn experimental_env_probe_matches_kimi_code_2_10_0() {
         assert_eq!(
             EXPERIMENTAL_FLAG_ENV_VARS.map(|(_, name)| name),
             [
                 "KIMI_CODE_EXPERIMENTAL_WAIT_FOR",
                 "KIMI_CODE_EXPERIMENTAL_NOTIFY_USER",
                 "KIMI_CODE_EXPERIMENTAL_TOWER",
+                "KIMI_CODE_EXPERIMENTAL_READ_MEDIA_MERGED",
                 "KIMI_CODE_EXPERIMENTAL_PROMPT_PREDICTION",
             ]
         );

@@ -82,6 +82,7 @@ const FLAG_LABELS: Record<string, { name: TranslationKey; desc: TranslationKey }
   wait_for: { name: "flagWaitFor", desc: "flagWaitForDesc" },
   notify_user: { name: "flagNotifyUser", desc: "flagNotifyUserDesc" },
   tower: { name: "flagTower", desc: "flagTowerDesc" },
+  read_media_merged: { name: "flagReadMediaMerged", desc: "flagReadMediaMergedDesc" },
   prompt_prediction: { name: "flagPromptPrediction", desc: "flagPromptPredictionDesc" },
 };
 

@@ -1,6 +1,5 @@
 import type {
   AgentSettings,
-  DatabaseConfig,
   McpConfig,
   ReadConfig,
   TaskConfig,
@@ -68,8 +67,8 @@ export function resolveTaskSection(rawOther: unknown): TaskConfig | undefined {
   return { ...legacy, ...current };
 }
 
-/** Read one of the optional scalar sections (`[workspace]`, `[database]`,
- *  `[mcp]`, `[read]`). Only keys the config actually carries are returned —
+/** Read one of the optional scalar sections (`[workspace]`, `[mcp]`,
+ *  `[read]`). Only keys the config actually carries are returned —
  *  callers compare against the upstream default themselves, so no default is
  *  ever materialized into a patch. */
 function readScalarSection<T extends object>(rawOther: unknown, key: string): T | undefined {
@@ -191,7 +190,6 @@ export function getAgentSettings(rawOther: unknown): AgentSettings {
     // Optional scalar sections: only keys the config carries are reported;
     // each UI control falls back to the documented upstream default itself.
     workspace: readScalarSection<WorkspaceConfig>(rawOther, "workspace"),
-    database: readScalarSection<DatabaseConfig>(rawOther, "database"),
     mcp: readScalarSection<McpConfig>(rawOther, "mcp"),
     read: readScalarSection<ReadConfig>(rawOther, "read"),
     permission: {
@@ -245,7 +243,6 @@ export function setAgentSettings(
     task: { ...current.task, ...patch.task },
     watch: { ...current.watch, ...patch.watch },
     workspace: { ...current.workspace, ...patch.workspace },
-    database: { ...current.database, ...patch.database },
     mcp: { ...current.mcp, ...patch.mcp },
     read: { ...current.read, ...patch.read },
     permission,
@@ -331,11 +328,6 @@ export function setAgentSettings(
   // an explicit false is written.
   writeScalarSection(root, rawOther, "workspace", patch.workspace, {
     require_trust: true,
-  });
-  // `[database]`: global_search defaults to false since 2.5.0 (it used to be
-  // on), so only an explicit true is written.
-  writeScalarSection(root, rawOther, "database", patch.database, {
-    global_search: false,
   });
   // `[mcp]` reconnect backoff (kimi-code 2.4.0, upstream #4283): both keys have
   // non-zero defaults, so an unset field must leave the key out.

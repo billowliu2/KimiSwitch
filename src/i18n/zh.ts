@@ -223,10 +223,6 @@ export const zhTranslations = {
     "开启（默认）时，首次打开尚未受信任的工作区会要求信任确认并记录该工作区。留空／开启都不写入配置，只有关闭时才写入 require_trust = false。",
   workspaceRequireTrustWarning:
     "安全提示：关闭后将跳过工作区信任确认，项目级 MCP server 以及其他受信任机制保护的项目配置会不经确认直接加载。请仅在所有工作区均可信时关闭；该开关不会改变权限模式、工具审批或危险命令防护。",
-  databaseSettings: "会话数据库",
-  databaseGlobalSearch: "启用全局全文搜索索引",
-  databaseGlobalSearchDesc:
-    "构建全局搜索索引并提供搜索接口（kimi-code 2.5.0 起默认关闭）。关闭时不扫描历史会话、不启动搜索 worker；只有勾选时才写入 global_search = true。环境变量 KIMI_CODE_GLOBAL_SEARCH 会覆盖本配置。",
   mcpSettings: "MCP 连接",
   mcpReconnectInitialDelayMs: "重连初始等待（毫秒）",
   mcpReconnectInitialDelayMsDesc:
@@ -653,6 +649,8 @@ export const zhTranslations = {
   flagWaitForDesc: "代理可在当前回合内等待后台任务完成，而无需结束回合再被唤醒",
   flagNotifyUser: "NotifyUser 工具",
   flagNotifyUserDesc: "实验性 Updates 面板：分页展示主代理与子代理的进度消息（默认关闭）",
+  flagReadMediaMerged: "合并 Read 工具",
+  flagReadMediaMergedDesc: "让模型用单个 Read 工具读取文本、图片和视频，不再单独提供 ReadMediaFile 工具（新会话生效）",
   flagPromptPrediction: "Prompt Prediction",
   flagPromptPredictionDesc: "并发预取下一条消息的提示输出来加速补全",
   flagBetaMaster: "Beta 主开关",

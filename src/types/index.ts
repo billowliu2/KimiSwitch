@@ -224,16 +224,6 @@ export interface WorkspaceConfig {
   require_trust?: boolean;
 }
 
-/** Top-level `[database]` section (session index / global search store). */
-export interface DatabaseConfig {
-  /** Build the global full-text search index and expose
-   *  `POST /api/v1/search`. Default false since kimi-code 2.5.0 (it used to
-   *  be on), so only an explicit true is written. When off, no session scan
-   *  and no search worker runs and the endpoint reports the index as
-   *  unavailable. Env KIMI_CODE_GLOBAL_SEARCH outranks this key. */
-  global_search?: boolean;
-}
-
 /** Top-level `[mcp]` section, reconnect backoff subset (kimi-code 2.4.0,
  *  upstream #4283). Auto-reconnect covers workspace-level MCP servers only. */
 export interface McpConfig {
@@ -291,8 +281,6 @@ export interface AgentSettings {
   watch?: WatchConfig;
   /** Top-level `[workspace]` section (kimi-code 2.5.0). */
   workspace?: WorkspaceConfig;
-  /** Top-level `[database]` section. */
-  database?: DatabaseConfig;
   /** Top-level `[mcp]` section (reconnect backoff subset). */
   mcp?: McpConfig;
   /** Top-level `[read]` section. */
