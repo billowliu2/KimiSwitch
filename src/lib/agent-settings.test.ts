@@ -518,3 +518,39 @@ describe("[database] pass-through", () => {
     expect(next).not.toHaveProperty("database");
   });
 });
+
+describe("kimi-code latest config pass-through", () => {
+  it("preserves new fields and tool policy when editing MCP reconnect settings", () => {
+    const raw = {
+      experimental: { cli: { tui_dom: true } },
+      tools: {
+        enabled: ["Read", "Bash"],
+        disabled: ["WebSearch", "mcp__github__*"],
+      },
+      mcp: {
+        max_stdio_message_bytes: 64 * 1024 * 1024,
+        reconnect_max_delay_ms: 600000,
+      },
+      image: { max_edge_px: 2048, read_byte_budget: 512000 },
+      skills: {
+        config: [
+          { name: "example-skill", enabled: false },
+          { path: "skills/other/SKILL.md", enabled: true },
+        ],
+      },
+    };
+    const next = setAgentSettings(raw, {
+      mcp: { reconnect_initial_delay_ms: 10000 },
+    }) as Record<string, unknown>;
+
+    expect(next.experimental).toEqual(raw.experimental);
+    expect(next.tools).toEqual(raw.tools);
+    expect(next.mcp).toEqual({
+      max_stdio_message_bytes: 64 * 1024 * 1024,
+      reconnect_initial_delay_ms: 10000,
+      reconnect_max_delay_ms: 600000,
+    });
+    expect(next.image).toEqual(raw.image);
+    expect(next.skills).toEqual(raw.skills);
+  });
+});

@@ -665,9 +665,11 @@ export const enTranslations: Record<TranslationKey, string> = {
   flagReadMediaMergedDesc: "Give the model a single Read tool for text, images, and videos instead of a separate ReadMediaFile tool (takes effect in new sessions)",
   flagPromptPrediction: "Prompt Prediction",
   flagPromptPredictionDesc: "Speculatively pre-compute the next turn's prompt output to speed up completion",
+  flagTuiDom: "New fullscreen renderer",
+  flagTuiDomDesc: "Draw TUI fullscreen mode with the new rendering engine (restart required)",
   flagBetaMaster: "Beta master switch",
   flagBetaMasterDesc:
-    "Forces every beta-stage experimental feature on (currently Prompt Prediction); they cannot be turned off individually",
+    "Forces every beta-stage experimental feature on (currently Prompt Prediction and the new fullscreen renderer); they cannot be turned off individually",
   flagRequiresBeta: "Beta",
   flagEffectRestart: "Restart required",
   flagEffectNextSession: "Next session",

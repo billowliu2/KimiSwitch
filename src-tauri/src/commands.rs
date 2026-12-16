@@ -1778,11 +1778,12 @@ const KIMI_WEB_WINDOW_LABEL: &str = "kimi-web-ui";
 /// fragment (same as the `kimi web` ready banner, see kimi-code
 /// `cli/sub/web/access-urls.ts`).
 fn kimi_web_url() -> String {
-    let token = dirs::home_dir()
-        .map(|h| h.join(".kimi-code").join("server.token"))
-        .and_then(|p| std::fs::read_to_string(p).ok())
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty());
+    let token = std::fs::read_to_string(
+        crate::kimi_code_io::kimi_code_config_dir().join("server.token"),
+    )
+    .ok()
+    .map(|s| s.trim().to_string())
+    .filter(|s| !s.is_empty());
     match token {
         Some(t) => format!("{KIMI_WEB_ORIGIN}/#token={t}"),
         None => format!("{KIMI_WEB_ORIGIN}/"),
@@ -2010,8 +2011,9 @@ fn update_temp_filename() -> String {
 // bump it whenever a CLI release changes something KimiSwitch depends on.
 // ---------------------------------------------------------------------------
 
-const KIMI_CODE_LATEST_API: &str =
-    "https://api.github.com/repos/MoonshotAI/kimi-code/releases/latest";
+const KIMI_CODE_RELEASES_API: &str =
+    "https://api.github.com/repos/MoonshotAI/kimi-code/releases?per_page=100";
+const KIMI_CODE_CLI_TAG_PREFIX: &str = "@moonshot-ai/kimi-code@";
 
 /// Hard deadline for `kimi --version`. The CLI is a bundled runtime that needs
 /// ~2.5–3.8s just to boot on Windows (measured), so keep generous headroom —
@@ -2057,13 +2059,15 @@ fn semver_triple(version: &str) -> Option<(u32, u32, u32)> {
 }
 
 /// Adaptation baseline against the kimi-code CLI:
+///   2.10.1       verified end to end ("current"; adds the beta tui_dom flag
+///                and preserves the new MCP, image and skills config fields)
 ///   2.10.0       verified end to end ("current"; adds the read_media_merged
 ///                experimental flag on top of the 2.9.0 baseline below)
 ///   2.9.0        verified end to end ("current"; bucketed [experimental],
 ///                legacy session-meta fallback, audio/dynamic-tool capabilities,
 ///                kimi default base_url, revoked OAuth tombstone)
 ///   2.0.2–2.8.1  supported ("current"; earlier config baselines)
-///   >= 2.10.1    unverified — default to "unknown", never auto-"current"
+///   >= 2.10.2    unverified — default to "unknown", never auto-"current"
 ///   >= 0.43.1 quota parsing moved upstream — upgrade KimiSwitch ("outdated")
 ///   >= 0.43.0 the auto_session_title flag is gone ("partial")
 ///   <  0.43.0 untested ("unknown")
@@ -2075,7 +2079,7 @@ fn kimi_code_status(installed: Option<&str>) -> &'static str {
         return "not_installed";
     };
     match semver_triple(version) {
-        Some(t) if t > (2, 10, 0) => "unknown",
+        Some(t) if t > (2, 10, 1) => "unknown",
         Some(t) if t >= (2, 0, 2) => "current",
         Some(t) if t >= (0, 43, 1) => "outdated",
         Some(t) if t >= (0, 43, 0) => "partial",
@@ -2165,8 +2169,8 @@ pub async fn get_kimi_code_latest() -> Result<Option<String>, String> {
         .build()
         .map_err(|e| format!("client build failed: {e}"))?;
 
-    let release: serde_json::Value = client
-        .get(KIMI_CODE_LATEST_API)
+    let releases: serde_json::Value = client
+        .get(KIMI_CODE_RELEASES_API)
         .send()
         .await
         .map_err(|e| format!("request failed: {e}"))?
@@ -2174,11 +2178,28 @@ pub async fn get_kimi_code_latest() -> Result<Option<String>, String> {
         .await
         .map_err(|e| format!("parse failed: {e}"))?;
 
-    Ok(release
-        .get("tag_name")
-        .and_then(|v| v.as_str())
-        .map(normalize_release_tag)
-        .filter(|tag| !tag.is_empty()))
+    Ok(latest_kimi_code_cli_release(&releases))
+}
+
+/// Latest published CLI release. The repository also ships desktop and editor
+/// releases, so `/releases/latest` can point at another product entirely.
+fn latest_kimi_code_cli_release(releases: &serde_json::Value) -> Option<String> {
+    releases.as_array()?.iter().find_map(|release| {
+        if release.get("draft").and_then(|v| v.as_bool()).unwrap_or(false)
+            || release
+                .get("prerelease")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false)
+        {
+            return None;
+        }
+        release
+            .get("tag_name")
+            .and_then(|v| v.as_str())
+            .filter(|tag| tag.starts_with(KIMI_CODE_CLI_TAG_PREFIX))
+            .map(normalize_release_tag)
+            .filter(|tag| !tag.is_empty())
+    })
 }
 
 /// Reduce a release tag to a bare version. Upstream does not use plain
@@ -2254,6 +2275,41 @@ mod kimi_code_version_tests {
     }
 
     #[test]
+    fn latest_release_selects_the_stable_cli_tag() {
+        let releases = serde_json::json!([
+            {
+                "tag_name": "kimi-code-desktop@1.8.0-canary.20261216032428-15a2e05",
+                "draft": false,
+                "prerelease": true
+            },
+            {
+                "tag_name": "kimi-code-desktop@1.7.1",
+                "draft": false,
+                "prerelease": false
+            },
+            {
+                "tag_name": "@moonshot-ai/kimi-code@2.11.0-rc.1",
+                "draft": false,
+                "prerelease": true
+            },
+            {
+                "tag_name": "@moonshot-ai/kimi-code@2.10.1",
+                "draft": false,
+                "prerelease": false
+            }
+        ]);
+        assert_eq!(
+            latest_kimi_code_cli_release(&releases).as_deref(),
+            Some("2.10.1")
+        );
+
+        let desktop_only = serde_json::json!([
+            { "tag_name": "kimi-code-desktop@1.7.1", "draft": false, "prerelease": false }
+        ]);
+        assert_eq!(latest_kimi_code_cli_release(&desktop_only), None);
+    }
+
+    #[test]
     fn status_follows_the_adaptation_baseline() {
         assert_eq!(kimi_code_status(None), "not_installed");
         assert_eq!(kimi_code_status(Some("2.0.2")), "current");
@@ -2268,7 +2324,8 @@ mod kimi_code_version_tests {
         assert_eq!(kimi_code_status(Some("2.9.0")), "current");
         assert_eq!(kimi_code_status(Some("2.9.1")), "current");
         assert_eq!(kimi_code_status(Some("2.10.0")), "current");
-        assert_eq!(kimi_code_status(Some("2.10.1")), "unknown");
+        assert_eq!(kimi_code_status(Some("2.10.1")), "current");
+        assert_eq!(kimi_code_status(Some("2.10.2")), "unknown");
         assert_eq!(kimi_code_status(Some("3.0.0")), "unknown");
         assert_eq!(kimi_code_status(Some("0.43.1")), "outdated");
         assert_eq!(kimi_code_status(Some("2.0.1")), "outdated");
@@ -2463,12 +2520,12 @@ pub async fn kimi_oauth_poll(
 /// `KIMI_CODE_LEGACY_FLAG` are probed too — the latter lets AgentSettingsPanel
 /// decide whether to dual-write the v1 engine's loop_control keys.
 ///
-/// As of Kimi Code 2.10.0 the upstream registry holds 8 flags, 5 of which have
+/// As of Kimi Code 2.10.1 the upstream registry holds 9 flags, 6 of which have
 /// a `tui` stage: wait_for, notify_user, tower, prompt_prediction,
-/// read_media_merged. The other three (session_mentions, sidebar_multi_tab,
-/// context_inspector) are desktop/web-only and are not editable in this app, so
-/// their env vars are not probed. `worktree` and `auto_review` no longer exist
-/// upstream.
+/// read_media_merged, tui_dom. The other three (session_mentions,
+/// sidebar_multi_tab, context_inspector) are desktop/web-only and are not
+/// editable in this app, so their env vars are not probed. `worktree` and
+/// `auto_review` no longer exist upstream.
 ///
 /// Non-flag probes: `KIMI_CODE_LEGACY_FLAG` (v1 engine switch) and
 /// `KIMI_CODE_WATCH` (kimi-code 2.0.1+ `[watch] enabled` override) are not
@@ -2481,7 +2538,7 @@ pub async fn kimi_oauth_poll(
 ///
 /// Truthy values per the CLI: `1` / `true` / `yes` / `on` (case-insensitive);
 /// the raw values are returned and the truthy check happens on the frontend.
-static EXPERIMENTAL_FLAG_ENV_VARS: [(&str, &str); 5] = [
+static EXPERIMENTAL_FLAG_ENV_VARS: [(&str, &str); 6] = [
     ("wait_for", "KIMI_CODE_EXPERIMENTAL_WAIT_FOR"),
     ("notify_user", "KIMI_CODE_EXPERIMENTAL_NOTIFY_USER"),
     ("tower", "KIMI_CODE_EXPERIMENTAL_TOWER"),
@@ -2493,17 +2550,19 @@ static EXPERIMENTAL_FLAG_ENV_VARS: [(&str, &str); 5] = [
         "prompt_prediction",
         "KIMI_CODE_EXPERIMENTAL_PROMPT_PREDICTION",
     ),
+    ("tui_dom", "KIMI_CODE_EXPERIMENTAL_TUI_DOM"),
 ];
 
 #[tauri::command]
 pub fn get_experimental_env_status() -> HashMap<String, String> {
-    const VARS: [(&str, &str); 8] = [
-        // The five [experimental.cli] feature flags.
+    const VARS: [(&str, &str); 9] = [
+        // The six [experimental.cli] feature flags.
         EXPERIMENTAL_FLAG_ENV_VARS[0],
         EXPERIMENTAL_FLAG_ENV_VARS[1],
         EXPERIMENTAL_FLAG_ENV_VARS[2],
         EXPERIMENTAL_FLAG_ENV_VARS[3],
         EXPERIMENTAL_FLAG_ENV_VARS[4],
+        EXPERIMENTAL_FLAG_ENV_VARS[5],
         // Non-flag probes consumed by the frontend:
         ("master", "KIMI_CODE_EXPERIMENTAL_FLAG"),
         ("legacy", "KIMI_CODE_LEGACY_FLAG"),
@@ -2527,7 +2586,7 @@ mod experimental_env_probe_tests {
     use super::*;
 
     #[test]
-    fn experimental_env_probe_matches_kimi_code_2_10_0() {
+    fn experimental_env_probe_matches_kimi_code_2_10_1() {
         assert_eq!(
             EXPERIMENTAL_FLAG_ENV_VARS.map(|(_, name)| name),
             [
@@ -2536,6 +2595,7 @@ mod experimental_env_probe_tests {
                 "KIMI_CODE_EXPERIMENTAL_TOWER",
                 "KIMI_CODE_EXPERIMENTAL_READ_MEDIA_MERGED",
                 "KIMI_CODE_EXPERIMENTAL_PROMPT_PREDICTION",
+                "KIMI_CODE_EXPERIMENTAL_TUI_DOM",
             ]
         );
     }
@@ -2661,6 +2721,17 @@ mod config_persistence_tests {
         std::env::remove_var("KIMI_CODE_HOME");
         std::env::remove_var("KIMI_SWITCH_DB_PATH");
         out
+    }
+
+    #[test]
+    fn kimi_web_url_reads_token_from_kimi_code_home() {
+        with_env_homes(|home| {
+            std::fs::write(home.join("server.token"), "test-token\n").unwrap();
+            assert_eq!(
+                kimi_web_url(),
+                format!("{KIMI_WEB_ORIGIN}/#token=test-token")
+            );
+        });
     }
 
     const TOML_WITH_STALE_MODELS: &str = r#"

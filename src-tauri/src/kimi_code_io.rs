@@ -2151,4 +2151,68 @@ max_context_size = 128000
             "an empty baseline must not drop disk-only models"
         );
     }
+
+    #[test]
+    fn kimi_code_latest_config_fields_roundtrip() {
+        let input: TomlValue = r#"
+default_model = "test/model"
+
+[experimental.cli]
+tui_dom = true
+
+[tools]
+enabled = ["Read", "Bash"]
+disabled = ["WebSearch", "mcp__github__*"]
+
+[mcp]
+max_stdio_message_bytes = 67108864
+
+[image]
+max_edge_px = 2048
+read_byte_budget = 512000
+
+[[skills.config]]
+name = "example-skill"
+enabled = false
+
+[[skills.config]]
+path = "skills/other/SKILL.md"
+enabled = true
+
+[providers.test]
+type = "openai"
+base_url = "https://example.com/v1"
+api_key = "test-key"
+
+[models."test/model"]
+provider_id = "test"
+name = "test-model"
+max_context_size = 128000
+"#
+        .parse()
+        .unwrap();
+
+        let config = kimi_code_to_config(&input);
+        let exported = config_to_kimi_code(&config, Some(&input));
+        for section in ["experimental", "tools", "mcp", "image", "skills"] {
+            assert_eq!(
+                exported.get(section),
+                input.get(section),
+                "{section} must survive import and export verbatim"
+            );
+        }
+
+        let text = toml::to_string_pretty(&exported).unwrap();
+        assert!(text.contains("[[skills.config]]"), "toml: {text}");
+        let reparsed: TomlValue = text.parse().unwrap();
+        let reloaded = kimi_code_to_config(&reparsed);
+        let exported_again = config_to_kimi_code(&reloaded, Some(&reparsed));
+        for section in ["experimental", "tools", "mcp", "image", "skills"] {
+            assert_eq!(
+                exported_again.get(section),
+                input.get(section),
+                "{section} must survive a real TOML serialize/parse round-trip"
+            );
+        }
+    }
 }

@@ -653,9 +653,11 @@ export const zhTranslations = {
   flagReadMediaMergedDesc: "让模型用单个 Read 工具读取文本、图片和视频，不再单独提供 ReadMediaFile 工具（新会话生效）",
   flagPromptPrediction: "Prompt Prediction",
   flagPromptPredictionDesc: "并发预取下一条消息的提示输出来加速补全",
+  flagTuiDom: "新全屏渲染器",
+  flagTuiDomDesc: "使用新的渲染引擎绘制 TUI 全屏模式（重启后生效）",
   flagBetaMaster: "Beta 主开关",
   flagBetaMasterDesc:
-    "开启后 beta 档实验功能全部强制启用（当前为 Prompt Prediction），无法单独关闭",
+    "开启后 beta 档实验功能全部强制启用（当前为 Prompt Prediction、新全屏渲染器），无法单独关闭",
   flagRequiresBeta: "Beta",
   flagEffectRestart: "重启后生效",
   flagEffectNextSession: "新会话生效",

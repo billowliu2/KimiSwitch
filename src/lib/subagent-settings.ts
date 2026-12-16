@@ -53,7 +53,7 @@ export interface ExperimentalFlagDef {
 /**
  * Flags registered upstream with a `tui` stage — the only ones this app edits.
  * Mirrors the per-feature flag definitions under
- * packages/agent-core-v2/src at kimi-code 2.10.0; keep the env-var list in sync
+ * packages/agent-core-v2/src at kimi-code 2.10.1; keep the env-var list in sync
  * with `EXPERIMENTAL_FLAG_ENV_VARS` in src-tauri/src/commands.rs.
  */
 export const EXPERIMENTAL_FLAGS: ExperimentalFlagDef[] = [
@@ -86,6 +86,12 @@ export const EXPERIMENTAL_FLAGS: ExperimentalFlagDef[] = [
     envVar: "KIMI_CODE_EXPERIMENTAL_PROMPT_PREDICTION",
     stage: "beta",
     effectTiming: "immediate",
+  },
+  {
+    id: "tui_dom",
+    envVar: "KIMI_CODE_EXPERIMENTAL_TUI_DOM",
+    stage: "beta",
+    effectTiming: "restart",
   },
 ];
 

@@ -485,7 +485,7 @@ describe("validateSubagentPool", () => {
 // [experimental] — flag registry (kimi-code 0.42.0) + write semantics
 // ---------------------------------------------------------------------------
 
-describe("experimental flag registry (kimi-code 2.10.0)", () => {
+describe("experimental flag registry (kimi-code 2.10.1)", () => {
   it("mirrors the tui-stage flags", () => {
     expect(EXPERIMENTAL_FLAGS.map((f) => f.id)).toEqual([
       "wait_for",
@@ -493,6 +493,7 @@ describe("experimental flag registry (kimi-code 2.10.0)", () => {
       "tower",
       "read_media_merged",
       "prompt_prediction",
+      "tui_dom",
     ]);
     const byId = (id: string) => EXPERIMENTAL_FLAGS.find((f) => f.id === id)!;
     expect(byId("wait_for").stage).toBe("experimental");
@@ -504,6 +505,9 @@ describe("experimental flag registry (kimi-code 2.10.0)", () => {
     expect(byId("prompt_prediction").envVar).toBe(
       "KIMI_CODE_EXPERIMENTAL_PROMPT_PREDICTION"
     );
+    expect(byId("tui_dom").stage).toBe("beta");
+    expect(byId("tui_dom").effectTiming).toBe("restart");
+    expect(byId("tui_dom").envVar).toBe("KIMI_CODE_EXPERIMENTAL_TUI_DOM");
   });
 
   it("has no default-on flag any more", () => {

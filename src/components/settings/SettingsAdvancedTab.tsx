@@ -84,6 +84,7 @@ const FLAG_LABELS: Record<string, { name: TranslationKey; desc: TranslationKey }
   tower: { name: "flagTower", desc: "flagTowerDesc" },
   read_media_merged: { name: "flagReadMediaMerged", desc: "flagReadMediaMergedDesc" },
   prompt_prediction: { name: "flagPromptPrediction", desc: "flagPromptPredictionDesc" },
+  tui_dom: { name: "flagTuiDom", desc: "flagTuiDomDesc" },
 };
 
 const PERMISSION_MODE_LABELS: Record<PermissionMode, TranslationKey> = {
