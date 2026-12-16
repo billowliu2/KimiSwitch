@@ -6,6 +6,17 @@
 
 ---
 
+## v0.9.5 (2026-12-16)
+
+Kimi Code 2.10.1 适配版，并覆盖最新 main 的工具禁用配置契约。
+
+- **实验开关**：新增 `tui_dom`（新全屏渲染器），档位 Beta、重启生效，对应环境变量 `KIMI_CODE_EXPERIMENTAL_TUI_DOM`；Beta 主开关说明同步更新
+- **配置兼容**：`[experimental.cli]`、最新 main 的 `[tools] enabled/disabled`、MCP `max_stdio_message_bytes`、`[image]` 与多个 `[[skills.config]]` 经界面保存和真实 TOML 往返均完整保留
+- **版本检测**：最新版本查询只选择 CLI 正式 release，跳过 Desktop、草稿和预发布版本，修复误显示 Desktop v1.7.1 的问题
+- **WebUI**：token 改从实际 Kimi Code 配置目录读取，自定义 `KIMI_CODE_HOME` 时内嵌 WebUI 可直接进入正常会话界面
+- **版本状态**：2.0.2–2.10.1 标为 current，2.10.2 及以上默认 unknown
+- 测试：前端 249 项、Rust 263 项通过；`tsc`、生产构建、官网构建、`kimi doctor config` 与隔离 GUI 保存及 WebUI 链路核验通过
+
 ## v0.9.4 (2026-12-11)
 
 Kimi Code 2.10.0 适配版。

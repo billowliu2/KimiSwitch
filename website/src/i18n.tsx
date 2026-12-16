@@ -10,7 +10,7 @@ export type Lang = "zh" | "en";
 
 /** Release the site advertises. `assets()` in sections/Download.tsx builds the
  *  per-platform download URLs from it, so a version bump is a one-line change. */
-export const VERSION = "0.9.4";
+export const VERSION = "0.9.5";
 export const VERSION_TAG = `v${VERSION}`;
 
 const zh = {
@@ -259,6 +259,16 @@ const zh = {
     syncedNote: "数据已同步 GitHub Releases",
     fallbackNote: "内置版本记录",
     entries: [
+      {
+        version: "v0.9.5",
+        date: "2026-12-16",
+        items: [
+          "适配 Kimi Code 2.10.1：实验功能开关新增「新全屏渲染器」（tui_dom，Beta 档、重启生效，环境变量 KIMI_CODE_EXPERIMENTAL_TUI_DOM），Beta 主开关说明同步更新",
+          "新版配置往返覆盖 [experimental.cli]、最新 main 的 [tools] enabled/disabled、MCP max_stdio_message_bytes、[image] 与多个 [[skills.config]]，界面保存和 TOML 序列化均完整保留",
+          "最新版本查询只选择 CLI 正式 release，跳过 Desktop、草稿和预发布版本，修复误显示 Desktop v1.7.1；自定义 KIMI_CODE_HOME 时 WebUI 从实际配置目录读取 token，可直接进入会话界面",
+          "版本状态：2.0.2–2.10.1 为 current（已适配），2.10.2 及以上默认 unknown；本版无 models.dev 数据更新",
+        ],
+      },
       {
         version: "v0.9.4",
         date: "2026-12-11",
@@ -528,7 +538,7 @@ const zh = {
     changelog: {
       title: "更新日志 - Kimi Switch",
       description:
-        "Kimi Switch 更新日志：每个版本的重要变更记录，含 v0.9.4 的 Kimi Code 2.10.0 适配（合并 Read 工具实验开关、移除已废弃的全局搜索配置），同步自 GitHub Releases。",
+        "Kimi Switch 更新日志：每个版本的重要变更记录，含 v0.9.5 的 Kimi Code 2.10.1 适配（新全屏渲染器实验开关、CLI 版本检测与自定义 home WebUI 修复），同步自 GitHub Releases。",
     },
     download: {
       title: "下载 - Kimi Switch",
@@ -807,6 +817,16 @@ const en: Dict = {
     fallbackNote: "Bundled release notes",
     entries: [
       {
+        version: "v0.9.5",
+        date: "2026-12-16",
+        items: [
+          "Adapt to Kimi Code 2.10.1: the experimental flags list gains New fullscreen renderer (tui_dom, beta tier, restart required, env var KIMI_CODE_EXPERIMENTAL_TUI_DOM), and the Beta master switch description is updated",
+          "Config round-trips now cover [experimental.cli], the latest main [tools] enabled/disabled lists, MCP max_stdio_message_bytes, [image] and multiple [[skills.config]] entries, preserving them through UI saves and real TOML serialization",
+          "Latest-version lookup now selects only stable CLI releases, skipping Desktop, drafts and prereleases, fixing the incorrect Desktop v1.7.1 result; with a custom KIMI_CODE_HOME, WebUI reads its token from the actual config directory and opens directly into the session UI",
+          "Version status: 2.0.2–2.10.1 is current (fully supported), 2.10.2 and newer default to unknown; no models.dev data update in this release",
+        ],
+      },
+      {
         version: "v0.9.4",
         date: "2026-12-11",
         items: [
@@ -1075,7 +1095,7 @@ const en: Dict = {
     changelog: {
       title: "Changelog - Kimi Switch",
       description:
-        "Kimi Switch changelog: notable changes in every release, including the v0.9.4 Kimi Code 2.10.0 adaptation (merged Read tool flag, removal of the deprecated global search config), synced from GitHub Releases.",
+        "Kimi Switch changelog: notable changes in every release, including the v0.9.5 Kimi Code 2.10.1 adaptation (new fullscreen renderer flag, CLI release detection and custom-home WebUI fixes), synced from GitHub Releases.",
     },
     download: {
       title: "Download - Kimi Switch",
