@@ -32,7 +32,7 @@ jobs:
         include:
           - platform: ubuntu-latest
             args: --bundles deb,appimage,rpm
-          - platform: macos-latest
+          - platform: macos-15
             args: --bundles app,dmg
           - platform: windows-latest
             args: --bundles nsis
