@@ -11,13 +11,17 @@ import {
   isBetaMasterOn,
   isMasterEnvOn,
   getDeprecatedSecondaryModelKeys,
+  loadSubagentFavorites,
+  mergeSubagentFavorites,
   removeSubagentPoolEntry,
   resolveExperimentalFlag,
+  saveSubagentFavorites,
   setBetaMaster,
   setExperimentalFlag,
   setSecondaryModelOnly,
   setSubagentDefault,
   setSubagentFollowMain,
+  setSubagentModelPool,
   setSubagentPoolEntryEffort,
   setSubagentProviders,
   setSubagentRule,
@@ -25,6 +29,7 @@ import {
   validateSubagentPool,
   type ExperimentalFlagDef,
   type PoolValidationError,
+  type SubagentModelPool,
   type ValidationErrorKey,
 } from "../../lib/subagent-settings";
 import { Card, Segmented, Toggle } from "../ui/controls";
@@ -108,8 +113,7 @@ const POOL_ERROR_KEYS: Record<ValidationErrorKey, TranslationKey> = {
 
 /**
  * One row of the subagent model pool: pin-to-one control + alias + editable
- * description and per-entry effort + remove. Text edits commit on blur/Enter;
- * everything else is derived from `rawOther` on each render.
+ * description and per-entry effort + remove. Text edits commit on blur/Enter.
  */
 function PoolEntryRow({
   alias,
@@ -355,7 +359,19 @@ export function SettingsAdvancedTab({
     poolEntries.length === 1 &&
     pool.followMain !== true &&
     (pool.providers?.length ?? 0) === 0;
-  const addableAliases = aliasList.filter((a) => !(a in (pool?.models ?? {})));
+  const [favorites, setFavorites] = useState<SubagentModelPool | undefined>(() =>
+    mergeSubagentFavorites(loadSubagentFavorites(), pool)
+  );
+  const [manualMode, setManualMode] = useState(() => {
+    const stored = loadSubagentFavorites();
+    return poolPinsSingleModel && Object.keys(stored?.models ?? {}).length > 1;
+  });
+  const manualView = manualMode && poolPinsSingleModel && !!favorites;
+  const displayedPool = manualView && favorites ? favorites : pool;
+  const displayedEntries = manualView && favorites
+    ? Object.keys(favorites.models)
+    : poolEntries;
+  const addableAliases = aliasList.filter((a) => !(a in (displayedPool?.models ?? {})));
   const providerGroups = [...new Set(
     Object.values(models)
       .map((entry) => entry.provider_id || entry.provider)
@@ -409,31 +425,92 @@ export function SettingsAdvancedTab({
     return errors.length === 0;
   };
 
+  const persistFavorites = (next: SubagentModelPool) => {
+    setFavorites(next);
+    saveSubagentFavorites(next);
+  };
+
+  const commitPoolWrite = (nextRaw: unknown) => {
+    if (!validateWrite(nextRaw)) return;
+    onChange(nextRaw);
+    const nextPool = getSubagentModelPool(nextRaw);
+    if (nextPool) persistFavorites(nextPool);
+  };
+
+  const pinFavorite = (alias: string) => {
+    const source = favorites ?? pool;
+    if (!source) return;
+    const nextFavorites = {
+      ...source,
+      models: { ...source.models, [alias]: source.models[alias] ?? "" },
+    };
+    const withFavorites = setSubagentModelPool(rawOther, nextFavorites);
+    const nextRaw = setSecondaryModelOnly(withFavorites, alias);
+    if (!validateWrite(nextRaw)) return;
+    persistFavorites(nextFavorites);
+    setManualMode(true);
+    onChange(nextRaw);
+  };
+
   const handleUpgrade = () => {
     if (!effectiveDefault) return;
-    const nextRaw = setSubagentDefault(rawOther, effectiveDefault);
-    if (validateWrite(nextRaw)) onChange(nextRaw);
+    commitPoolWrite(setSubagentDefault(rawOther, effectiveDefault));
   };
 
   const handleSetDefault = (alias: string) => {
-    if (alias === effectiveDefault) return;
-    const nextRaw = setSubagentDefault(rawOther, alias);
-    if (validateWrite(nextRaw)) onChange(nextRaw);
+    if (manualView && alias === effectiveDefault) return;
+    pinFavorite(alias);
   };
 
   const handleSaveDescription = (alias: string, description: string) => {
-    const nextRaw = upsertSubagentPoolEntry(rawOther, alias, description);
-    if (validateWrite(nextRaw)) onChange(nextRaw);
+    if (manualView && favorites) {
+      const current = favorites.models[alias];
+      const entry = current && typeof current === "object" && current.effort
+        ? { ...current, description }
+        : description;
+      const nextFavorites = {
+        ...favorites,
+        models: { ...favorites.models, [alias]: entry },
+      };
+      if (alias !== effectiveDefault) {
+        persistFavorites(nextFavorites);
+        return;
+      }
+      const withFavorites = setSubagentModelPool(rawOther, nextFavorites);
+      const nextRaw = setSecondaryModelOnly(withFavorites, alias);
+      if (!validateWrite(nextRaw)) return;
+      persistFavorites(nextFavorites);
+      onChange(nextRaw);
+      return;
+    }
+    commitPoolWrite(upsertSubagentPoolEntry(rawOther, alias, description));
   };
 
   const handleSaveEffort = (alias: string, effort: string) => {
-    const nextRaw = setSubagentPoolEntryEffort(rawOther, alias, effort);
-    if (validateWrite(nextRaw)) onChange(nextRaw);
+    if (manualView && favorites) {
+      const current = favorites.models[alias];
+      const description = typeof current === "string" ? current : current?.description ?? "";
+      const entry: SecondaryModelEntry = effort ? { description, effort } : description;
+      const nextFavorites = {
+        ...favorites,
+        models: { ...favorites.models, [alias]: entry },
+      };
+      if (alias !== effectiveDefault) {
+        persistFavorites(nextFavorites);
+        return;
+      }
+      const withFavorites = setSubagentModelPool(rawOther, nextFavorites);
+      const nextRaw = setSecondaryModelOnly(withFavorites, alias);
+      if (!validateWrite(nextRaw)) return;
+      persistFavorites(nextFavorites);
+      onChange(nextRaw);
+      return;
+    }
+    commitPoolWrite(setSubagentPoolEntryEffort(rawOther, alias, effort));
   };
 
   const handleFollowMain = (enabled: boolean) => {
-    const nextRaw = setSubagentFollowMain(rawOther, enabled);
-    if (validateWrite(nextRaw)) onChange(nextRaw);
+    commitPoolWrite(setSubagentFollowMain(rawOther, enabled));
   };
 
   const handleProviderGroup = (provider: string, enabled: boolean) => {
@@ -441,28 +518,64 @@ export function SettingsAdvancedTab({
     const providers = enabled
       ? [...current, provider]
       : current.filter((item) => item !== provider);
-    const nextRaw = setSubagentProviders(rawOther, providers);
-    if (validateWrite(nextRaw)) onChange(nextRaw);
+    commitPoolWrite(setSubagentProviders(rawOther, providers));
   };
 
   const handleRule = (rule: string) => {
     if (rule === (pool?.rule ?? "")) return;
-    const nextRaw = setSubagentRule(rawOther, rule);
-    if (validateWrite(nextRaw)) onChange(nextRaw);
+    commitPoolWrite(setSubagentRule(rawOther, rule));
   };
 
   const handleRemoveEntry = (alias: string) => {
-    const nextRaw = removeSubagentPoolEntry(rawOther, alias);
-    if (validateWrite(nextRaw)) onChange(nextRaw);
+    if (manualView && favorites) {
+      const nextModels = { ...favorites.models };
+      delete nextModels[alias];
+      const nextFavorites = { ...favorites, models: nextModels };
+      if (alias !== effectiveDefault) {
+        persistFavorites(nextFavorites);
+        return;
+      }
+      const nextAlias = Object.keys(nextModels)[0];
+      if (nextAlias) {
+        const withFavorites = setSubagentModelPool(rawOther, nextFavorites);
+        const nextRaw = setSecondaryModelOnly(withFavorites, nextAlias);
+        if (!validateWrite(nextRaw)) return;
+        persistFavorites(nextFavorites);
+        onChange(nextRaw);
+      } else {
+        persistFavorites(nextFavorites);
+        setManualMode(false);
+        setPoolErrors([]);
+        onChange(clearSecondaryModel(rawOther));
+      }
+      return;
+    }
+    commitPoolWrite(removeSubagentPoolEntry(rawOther, alias));
   };
 
   const handleAddEntry = (alias: string) => {
-    const nextRaw = upsertSubagentPoolEntry(rawOther, alias, "");
-    if (validateWrite(nextRaw)) onChange(nextRaw);
+    if (manualView && favorites) {
+      persistFavorites({
+        ...favorites,
+        models: { ...favorites.models, [alias]: "" },
+      });
+      return;
+    }
+    commitPoolWrite(upsertSubagentPoolEntry(rawOther, alias, ""));
+  };
+
+  const handleUsePool = () => {
+    if (!favorites) return;
+    const nextRaw = setSubagentModelPool(rawOther, favorites);
+    if (!validateWrite(nextRaw)) return;
+    onChange(nextRaw);
+    setManualMode(false);
+    persistFavorites(favorites);
   };
 
   const handleClear = () => {
     setPoolErrors([]);
+    setManualMode(false);
     onChange(clearSecondaryModel(rawOther));
   };
 
@@ -628,18 +741,18 @@ export function SettingsAdvancedTab({
 
       {/* Subagent: secondary model picker / pool + inherited settings */}
       <Card title={t("secondaryModelSection")}>
-        {isPoolView && pool ? (
+        {displayedPool ? (
           <>
             <div className="space-y-2">
-              {poolEntries.map((alias) => (
+              {displayedEntries.map((alias) => (
                 <PoolEntryRow
                   key={alias}
                   alias={alias}
                   displayName={models[alias]?.display_name ?? null}
-                  description={entryDescription(pool.models[alias])}
-                  effort={entryEffort(pool.models[alias])}
-                  isDefault={poolPinsSingleModel && alias === effectiveDefault}
-                  canRemove={alias in pool.models}
+                  description={entryDescription(displayedPool.models[alias])}
+                  effort={entryEffort(displayedPool.models[alias])}
+                  isDefault={(manualView || poolPinsSingleModel) && alias === effectiveDefault}
+                  canRemove={alias in displayedPool.models}
                   onSetDefault={handleSetDefault}
                   onSave={handleSaveDescription}
                   onSaveEffort={handleSaveEffort}
@@ -647,10 +760,24 @@ export function SettingsAdvancedTab({
                 />
               ))}
             </div>
+            {manualView && (
+              <div className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-input/40 px-3 py-2">
+                <span className="flex-1 min-w-48 text-xs text-content-muted">
+                  {t("secondaryPoolManualHint")}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleUsePool}
+                  className="shrink-0 px-2 py-1 text-xs border border-border rounded hover:bg-hover-2 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                >
+                  {t("secondaryPoolUsePool")}
+                </button>
+              </div>
+            )}
             <p className="text-xs text-content-muted">
               {t("secondaryPoolDescHint")}
             </p>
-            {poolPinsSingleModel && (
+            {!manualView && poolPinsSingleModel && (
               <p className="text-xs rounded-lg border border-border bg-input/40 px-3 py-2 text-content-muted">
                 {t("secondaryPoolPinsSingleModel", {
                   alias: aliasLabel(effectiveDefault ?? ""),
@@ -679,45 +806,49 @@ export function SettingsAdvancedTab({
               </select>
             </label>
 
-            <CommonSwitchRow
-              title={t("secondaryPoolFollowMain")}
-              desc={t("secondaryPoolFollowMainDesc")}
-              checked={pool.followMain === true}
-              isDefault={pool.followMain !== true}
-              onChange={handleFollowMain}
-            />
+            {!manualView && (
+              <>
+                <CommonSwitchRow
+                  title={t("secondaryPoolFollowMain")}
+                  desc={t("secondaryPoolFollowMainDesc")}
+                  checked={displayedPool.followMain === true}
+                  isDefault={displayedPool.followMain !== true}
+                  onChange={handleFollowMain}
+                />
 
-            {providerOptions.length > 0 && (
-              <div className="space-y-2">
-                <div className="text-sm text-content-primary">{t("secondaryPoolProviders")}</div>
-                <div className="flex flex-wrap gap-3">
-                  {providerOptions.map((provider) => (
-                    <label key={provider} className="flex items-center gap-2 text-xs text-content-primary">
-                      <input
-                        type="checkbox"
-                        checked={pool.providers?.includes(provider) ?? false}
-                        onChange={(e) => handleProviderGroup(provider, e.target.checked)}
-                        className="accent-blue-600"
-                      />
-                      {provider}
-                    </label>
-                  ))}
-                </div>
-                <p className="text-xs text-content-muted">{t("secondaryPoolProvidersDesc")}</p>
-              </div>
+                {providerOptions.length > 0 && (
+                  <div className="space-y-2">
+                    <div className="text-sm text-content-primary">{t("secondaryPoolProviders")}</div>
+                    <div className="flex flex-wrap gap-3">
+                      {providerOptions.map((provider) => (
+                        <label key={provider} className="flex items-center gap-2 text-xs text-content-primary">
+                          <input
+                            type="checkbox"
+                            checked={displayedPool.providers?.includes(provider) ?? false}
+                            onChange={(e) => handleProviderGroup(provider, e.target.checked)}
+                            className="accent-blue-600"
+                          />
+                          {provider}
+                        </label>
+                      ))}
+                    </div>
+                    <p className="text-xs text-content-muted">{t("secondaryPoolProvidersDesc")}</p>
+                  </div>
+                )}
+
+                <label className="block space-y-1 text-sm text-content-primary">
+                  <span>{t("secondaryPoolRule")}</span>
+                  <textarea
+                    key={displayedPool.rule ?? ""}
+                    defaultValue={displayedPool.rule ?? ""}
+                    onBlur={(e) => handleRule(e.currentTarget.value)}
+                    placeholder={t("secondaryPoolRulePlaceholder")}
+                    rows={2}
+                    className="w-full bg-input border border-border rounded px-2 py-1 text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                  />
+                </label>
+              </>
             )}
-
-            <label className="block space-y-1 text-sm text-content-primary">
-              <span>{t("secondaryPoolRule")}</span>
-              <textarea
-                key={pool.rule ?? ""}
-                defaultValue={pool.rule ?? ""}
-                onBlur={(e) => handleRule(e.currentTarget.value)}
-                placeholder={t("secondaryPoolRulePlaceholder")}
-                rows={2}
-                className="w-full bg-input border border-border rounded px-2 py-1 text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none"
-              />
-            </label>
 
             <button
               type="button"

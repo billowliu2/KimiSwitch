@@ -307,6 +307,71 @@ export interface SubagentModelPool {
   rule?: string;
 }
 
+const SUBAGENT_FAVORITES_KEY = "kimi-switch-subagent-favorites-v1";
+
+export function parseSubagentFavorites(raw: string | null): SubagentModelPool | undefined {
+  if (!raw) return undefined;
+  try {
+    const value: unknown = JSON.parse(raw);
+    if (!isPlainObject(value)) return undefined;
+    const models: Record<string, SecondaryModelEntry> = {};
+    for (const [alias, entry] of Object.entries(asRecord(value.models))) {
+      const parsed = readSecondaryModelEntry(entry);
+      if (parsed !== undefined) models[alias] = parsed;
+    }
+    const out: SubagentModelPool = { models };
+    if (typeof value.defaultModel === "string" && value.defaultModel)
+      out.defaultModel = value.defaultModel;
+    if (typeof value.model === "string" && value.model) out.model = value.model;
+    if (value.followMain === true) out.followMain = true;
+    if (Array.isArray(value.providers)) {
+      const providers = [...new Set(value.providers.filter(
+        (p): p is string => typeof p === "string" && p.trim().length > 0
+      ))];
+      if (providers.length > 0) out.providers = providers;
+    }
+    if (typeof value.rule === "string") out.rule = value.rule;
+    if (Object.keys(models).length === 0 && !out.defaultModel && !out.model) {
+      return undefined;
+    }
+    return out;
+  } catch {
+    return undefined;
+  }
+}
+
+export function mergeSubagentFavorites(
+  stored: SubagentModelPool | undefined,
+  current: SubagentModelPool | undefined
+): SubagentModelPool | undefined {
+  if (!stored) return current;
+  if (!current) return stored;
+  return {
+    defaultModel: current.defaultModel ?? stored.defaultModel,
+    model: current.model ?? stored.model,
+    models: { ...stored.models, ...current.models },
+    followMain: current.followMain ?? stored.followMain,
+    providers: current.providers ?? stored.providers,
+    rule: current.rule ?? stored.rule,
+  };
+}
+
+export function loadSubagentFavorites(): SubagentModelPool | undefined {
+  try {
+    return parseSubagentFavorites(localStorage.getItem(SUBAGENT_FAVORITES_KEY));
+  } catch {
+    return undefined;
+  }
+}
+
+export function saveSubagentFavorites(pool: SubagentModelPool): void {
+  try {
+    localStorage.setItem(SUBAGENT_FAVORITES_KEY, JSON.stringify(pool));
+  } catch {
+    // Config writes still work when browser storage is unavailable.
+  }
+}
+
 /** Keys removed upstream. Every writer drops them and the pre-2.11 default
  * aliases, while preserving unrelated fields and the new pool settings. */
 const DEPRECATED_SECONDARY_MODEL_KEYS: ReadonlySet<string> = new Set([

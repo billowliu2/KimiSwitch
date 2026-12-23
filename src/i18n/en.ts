@@ -710,8 +710,11 @@ export const enTranslations: Record<TranslationKey, string> = {
     "Selected providers contribute their current and future refreshed models; descriptions and efforts on same-named models entries take precedence",
   secondaryPoolRule: "Model selection rule",
   secondaryPoolRulePlaceholder: "Example: use a light model for search and summaries, and the main model for complex reasoning…",
-  secondaryPoolPinModel: "Use only this model",
-  secondaryPoolPinned: "Pinned",
+  secondaryPoolPinModel: "Use this model",
+  secondaryPoolPinned: "In use",
+  secondaryPoolManualHint:
+    "Favorites stay in KimiSwitch; selecting one changes only the active model and keeps every other entry.",
+  secondaryPoolUsePool: "Switch to automatic pool selection",
   secondaryPoolRemove: "Remove",
   secondaryPoolDescPlaceholder: "Subagent routing description for this model…",
   secondaryPoolDescHint:

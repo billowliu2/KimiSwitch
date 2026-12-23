@@ -698,8 +698,11 @@ export const zhTranslations = {
     "勾选后，该供应商当前及后续刷新出的模型都会进入候选；models 中同名条目的描述和档位优先",
   secondaryPoolRule: "模型选择规则",
   secondaryPoolRulePlaceholder: "例如：检索和总结优先轻量模型，复杂推理使用主模型…",
-  secondaryPoolPinModel: "仅使用此模型",
-  secondaryPoolPinned: "固定",
+  secondaryPoolPinModel: "使用此模型",
+  secondaryPoolPinned: "使用中",
+  secondaryPoolManualHint:
+    "常用清单保存在 KimiSwitch；单选只切换当前生效模型，不会删除其他条目。",
+  secondaryPoolUsePool: "改为模型池自动选择",
   secondaryPoolRemove: "移除",
   secondaryPoolDescPlaceholder: "该模型的子代理路由描述…",
   secondaryPoolDescHint:

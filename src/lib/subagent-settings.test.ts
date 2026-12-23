@@ -10,6 +10,8 @@ import {
   getSecondaryModel,
   getSubagentModelPool,
   isExperimentalFlagSet,
+  mergeSubagentFavorites,
+  parseSubagentFavorites,
   removeSubagentPoolEntry,
   resolveExperimentalFlag,
   setBetaMaster,
@@ -114,6 +116,47 @@ describe("getSecondaryModel / getSubagentModelPool (kimi-code 2.11.0)", () => {
       max_output_size: 1,
       off_effort: "off",
     }))).toEqual(["force", "max_output_size", "off_effort", "default_effort"]);
+  });
+});
+
+describe("subagent favorites", () => {
+  it("round-trips a manual-switch list with descriptions and pool settings", () => {
+    const pool: SubagentModelPool = {
+      models: {
+        "kimi-k2": "快速",
+        "kimi-k3": { description: "困难任务", effort: "max" },
+      },
+      followMain: true,
+      providers: ["managed:kimi-code"],
+      rule: "保留规则",
+    };
+    expect(parseSubagentFavorites(JSON.stringify(pool))).toEqual(pool);
+  });
+
+  it("rejects malformed or empty favorites", () => {
+    expect(parseSubagentFavorites(null)).toBeUndefined();
+    expect(parseSubagentFavorites("not json")).toBeUndefined();
+    expect(parseSubagentFavorites('{"models":{"bad":42}}')).toBeUndefined();
+  });
+
+  it("merges newly configured entries without losing saved favorites", () => {
+    const stored = parseSubagentFavorites(JSON.stringify({
+      models: { old: { description: "旧", effort: "high" } },
+      followMain: true,
+      rule: "旧规则",
+    }));
+    expect(mergeSubagentFavorites(stored, {
+      models: { current: "新" },
+      providers: ["provider-a"],
+    })).toEqual({
+      models: {
+        old: { description: "旧", effort: "high" },
+        current: "新",
+      },
+      followMain: true,
+      providers: ["provider-a"],
+      rule: "旧规则",
+    });
   });
 });
 
