@@ -798,14 +798,22 @@ fn match_price_inner(model_name: &str) -> (String, f64, f64, f64, bool) {
         }
         return (id, c.cache_read, c.input, c.output, false);
     }
-    // 1b) no direct match: retry with the context-size suffix stripped
+    // 1b) no direct match: retry derived variants ("-highspeed" / "-free")
+    // before the context-size suffix. New snapshots may omit the plan's own
+    // variant entry even though the official base model is still priced.
+    if let Some(base) = strip_variant_suffix(model_name) {
+        if let Some((id, c)) = priced_suffix_lookup(&base) {
+            return (id, c.cache_read, c.input, c.output, false);
+        }
+    }
+    // 1c) retry with the context-size suffix stripped
     // ("k3-256k" → "k3") before falling back to legacy tables.
     if let Some(base) = strip_context_suffix(model_name) {
         if let Some((id, c)) = models_dev_lookup(&base) {
             return (id, c.cache_read, c.input, c.output, false);
         }
     }
-    // 1c) still no exact match: fall back to a cross-provider bare-name
+    // 1d) still no exact match: fall back to a cross-provider bare-name
     // suffix lookup in the models.dev snapshot. Custom-gateway aliases (e.g.
     // "CodingPlan.site/deepseek-v4-flash", not catalogued in models.dev)
     // then price against the official listing of the same model id.

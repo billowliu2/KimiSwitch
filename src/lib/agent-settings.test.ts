@@ -267,6 +267,20 @@ describe("loop_control.compaction_max_attempts", () => {
   });
 });
 
+describe("loop_control.compaction_trigger_ratio (kimi-code 2.11.0)", () => {
+  it("reads and writes the ratio without materializing it on unrelated saves", () => {
+    expect(
+      getAgentSettings({ loop_control: { compaction_trigger_ratio: 0.9 } })
+        .loop_control?.compaction_trigger_ratio
+    ).toBe(0.9);
+    const next = setAgentSettings({}, {
+      loop_control: { compaction_trigger_ratio: 0.75 },
+    });
+    expect(loopOf(next).compaction_trigger_ratio).toBe(0.75);
+    expect(loopOf(setAgentSettings({}, {}))).not.toHaveProperty("compaction_trigger_ratio");
+  });
+});
+
 // ---------------------------------------------------------------------------
 // [watch] enabled (kimi-code 2.0.1+) — top-level section; 2.0.2 flipped the
 // default off, #4015 flipped it back on. Mirrors the [background] handling.
@@ -522,7 +536,21 @@ describe("[database] pass-through", () => {
 describe("kimi-code latest config pass-through", () => {
   it("preserves new fields and tool policy when editing MCP reconnect settings", () => {
     const raw = {
-      experimental: { cli: { tui_dom: true } },
+      experimental: { cli: { tui_dom: true, auto_review: true } },
+      secondary_model: {
+        follow_main: true,
+        providers: ["managed:kimi-code"],
+        rule: "检索使用轻量模型",
+        models: {
+          "kimi-k3": { description: "困难任务", effort: "max" },
+        },
+      },
+      provider_registries: {
+        corp: { url: "https://example.com/api.json", api_key_env: "CORP_API_KEY" },
+      },
+      auto_review: { timeout_ms: 30000 },
+      model_overrides: { stream: false },
+      cloud_instructions: false,
       tools: {
         enabled: ["Read", "Bash"],
         disabled: ["WebSearch", "mcp__github__*"],
@@ -544,6 +572,11 @@ describe("kimi-code latest config pass-through", () => {
     }) as Record<string, unknown>;
 
     expect(next.experimental).toEqual(raw.experimental);
+    expect(next.secondary_model).toEqual(raw.secondary_model);
+    expect(next.provider_registries).toEqual(raw.provider_registries);
+    expect(next.auto_review).toEqual(raw.auto_review);
+    expect(next.model_overrides).toEqual(raw.model_overrides);
+    expect(next.cloud_instructions).toBe(false);
     expect(next.tools).toEqual(raw.tools);
     expect(next.mcp).toEqual({
       max_stdio_message_bytes: 64 * 1024 * 1024,

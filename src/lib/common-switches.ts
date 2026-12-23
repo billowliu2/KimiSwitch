@@ -20,12 +20,13 @@ export type TokenCountingStrategy = (typeof TOKEN_COUNTING_STRATEGIES)[number];
 export const DEFAULT_TOKEN_COUNTING_STRATEGY: TokenCountingStrategy =
   "measured+estimated";
 
-/** Top-level boolean switches with their kimi-code 2.9.0 defaults. */
+/** Top-level boolean switches with their kimi-code 2.11.0 defaults. */
 export const TOP_LEVEL_SWITCHES = {
   telemetry: { defaultValue: true },
   default_plan_mode: { defaultValue: false },
   merge_all_available_skills: { defaultValue: true },
   builtin_product_skills: { defaultValue: true },
+  cloud_instructions: { defaultValue: true },
 } as const;
 export type TopLevelSwitchKey = keyof typeof TOP_LEVEL_SWITCHES;
 

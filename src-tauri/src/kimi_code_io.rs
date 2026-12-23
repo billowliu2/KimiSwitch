@@ -2156,13 +2156,38 @@ max_context_size = 128000
     fn kimi_code_latest_config_fields_roundtrip() {
         let input: TomlValue = r#"
 default_model = "test/model"
+cloud_instructions = false
+
+[auto_review]
+model = "test/model"
+timeout_ms = 30000
+
+[model_overrides]
+stream = false
 
 [experimental.cli]
 tui_dom = true
+auto_review = true
+
+[loop_control]
+compaction_trigger_ratio = 0.9
+
+[provider_registries.corp]
+url = "https://example.com/api.json"
+api_key_env = "CORP_API_KEY"
+exclude = ["old-provider"]
 
 [tools]
 enabled = ["Read", "Bash"]
 disabled = ["WebSearch", "mcp__github__*"]
+
+[secondary_model]
+follow_main = true
+providers = ["test"]
+rule = "检索使用轻量模型"
+
+[secondary_model.models]
+"test/model" = { description = "困难任务", effort = "high" }
 
 [mcp]
 max_stdio_message_bytes = 67108864
@@ -2183,6 +2208,7 @@ enabled = true
 type = "openai"
 base_url = "https://example.com/v1"
 api_key = "test-key"
+registry = "corp"
 
 [models."test/model"]
 provider_id = "test"
@@ -2194,7 +2220,7 @@ max_context_size = 128000
 
         let config = kimi_code_to_config(&input);
         let exported = config_to_kimi_code(&config, Some(&input));
-        for section in ["experimental", "tools", "mcp", "image", "skills"] {
+        for section in ["auto_review", "model_overrides", "experimental", "loop_control", "provider_registries", "secondary_model", "tools", "mcp", "image", "skills"] {
             assert_eq!(
                 exported.get(section),
                 input.get(section),
@@ -2203,16 +2229,40 @@ max_context_size = 128000
         }
 
         let text = toml::to_string_pretty(&exported).unwrap();
+        assert_eq!(
+            exported.get("cloud_instructions"),
+            input.get("cloud_instructions")
+        );
+        assert_eq!(
+            exported
+                .get("providers")
+                .and_then(|p| p.get("test"))
+                .and_then(|p| p.get("registry"))
+                .and_then(|v| v.as_str()),
+            Some("corp")
+        );
         assert!(text.contains("[[skills.config]]"), "toml: {text}");
         let reparsed: TomlValue = text.parse().unwrap();
         let reloaded = kimi_code_to_config(&reparsed);
         let exported_again = config_to_kimi_code(&reloaded, Some(&reparsed));
-        for section in ["experimental", "tools", "mcp", "image", "skills"] {
+        for section in ["auto_review", "model_overrides", "experimental", "loop_control", "provider_registries", "secondary_model", "tools", "mcp", "image", "skills"] {
             assert_eq!(
                 exported_again.get(section),
                 input.get(section),
                 "{section} must survive a real TOML serialize/parse round-trip"
             );
         }
+        assert_eq!(
+            exported_again.get("cloud_instructions"),
+            input.get("cloud_instructions")
+        );
+        assert_eq!(
+            exported_again
+                .get("providers")
+                .and_then(|p| p.get("test"))
+                .and_then(|p| p.get("registry"))
+                .and_then(|v| v.as_str()),
+            Some("corp")
+        );
     }
 }

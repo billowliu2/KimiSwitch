@@ -1551,18 +1551,35 @@ fn version_lt(current: &str, latest: &str) -> bool {
     false
 }
 
+const GITHUB_RELEASES_API: &str =
+    "https://api.github.com/repos/billowliu2/KimiSwitch/releases?per_page=1";
+const GH_PROXY_PREFIX: &str = "https://gh-proxy.com/";
+
+fn github_mirror_url(url: &str) -> Option<String> {
+    (url.starts_with("https://github.com/") || url.starts_with("https://api.github.com/"))
+        .then(|| format!("{GH_PROXY_PREFIX}{url}"))
+}
+
+fn update_download_urls(url: &str) -> Vec<String> {
+    let mut urls = vec![url.to_string()];
+    if let Some(mirror) = github_mirror_url(url) {
+        urls.push(mirror);
+    }
+    urls
+}
+
 #[tauri::command]
 pub async fn check_for_update() -> Result<UpdateInfo, String> {
     let current = env!("CARGO_PKG_VERSION").to_string();
-    // Prefer the private Gitea repo (primary release channel, all versions
-    // since v0.1.0). Fall back to GitHub Releases when it is unreachable
-    // (e.g. off the LAN/VPN) — v0.6.0+ is mirrored there.
+    // Gitea is the domestic primary channel. GitHub direct is preferred over
+    // its mirror; every check retries the official source before gh-proxy.
     let sources = [
         "https://git.codingplan.site/api/v1/repos/admin/KimiCodeSwitch/releases?limit=1",
-        "https://api.github.com/repos/billowliu2/KimiSwitch/releases?per_page=1",
+        GITHUB_RELEASES_API,
+        "https://gh-proxy.com/https://api.github.com/repos/billowliu2/KimiSwitch/releases?per_page=1",
     ];
 
-    // Both hosts require a User-Agent header (GitHub returns 403 without one).
+    // Release APIs require a User-Agent header (GitHub returns 403 without one).
     // Bundle the app version so the source is identifiable in any rate-limit
     // / abuse reports. A short timeout keeps the fallback responsive when the
     // private server is unreachable.
@@ -1620,11 +1637,14 @@ async fn fetch_latest_release(
         .unwrap_or("0.0.0")
         .to_string();
 
-    let release_url = first
+    let mut release_url = first
         .get("html_url")
         .and_then(|v| v.as_str())
         .unwrap_or("")
         .to_string();
+    if url.starts_with(GH_PROXY_PREFIX) {
+        release_url = github_mirror_url(&release_url).unwrap_or(release_url);
+    }
 
     let download_url = first
         .get("assets")
@@ -1654,22 +1674,57 @@ pub async fn download_update(
     app: tauri::AppHandle,
     url: String,
 ) -> Result<String, String> {
+    use tauri::Emitter;
+
+    let client = reqwest::Client::builder()
+        .user_agent(concat!("KimiSwitch/", env!("CARGO_PKG_VERSION")))
+        .connect_timeout(std::time::Duration::from_secs(8))
+        .timeout(std::time::Duration::from_secs(600))
+        .build()
+        .map_err(|e| format!("client build failed: {e}"))?;
+    let file_path = std::env::temp_dir().join(update_temp_filename());
+    let mut errors = Vec::new();
+
+    for candidate in update_download_urls(&url) {
+        match download_update_from(&app, &client, &candidate, &file_path).await {
+            Ok(()) => {
+                let path_str = file_path.to_string_lossy().to_string();
+                let _ = app.emit(
+                    "download-complete",
+                    serde_json::json!({ "path": &path_str }),
+                );
+                return Ok(path_str);
+            }
+            Err(e) => {
+                errors.push(format!("{candidate}: {e}"));
+                let _ = std::fs::remove_file(&file_path);
+            }
+        }
+    }
+
+    Err(format!("all download sources failed: {}", errors.join("; ")))
+}
+
+async fn download_update_from(
+    app: &tauri::AppHandle,
+    client: &reqwest::Client,
+    url: &str,
+    file_path: &std::path::Path,
+) -> Result<(), String> {
     use futures_util::StreamExt;
     use std::io::Write;
     use tauri::Emitter;
 
-    let resp = reqwest::get(&url)
+    let resp = client
+        .get(url)
+        .send()
         .await
-        .map_err(|e| format!("download request failed: {e}"))?;
-
+        .map_err(|e| format!("download request failed: {e}"))?
+        .error_for_status()
+        .map_err(|e| format!("download response failed: {e}"))?;
     let total = resp.content_length().unwrap_or(0);
-
-    let temp_dir = std::env::temp_dir();
-    let file_path = temp_dir.join(update_temp_filename());
-
-    let mut file = std::fs::File::create(&file_path)
+    let mut file = std::fs::File::create(file_path)
         .map_err(|e| format!("create temp file failed: {e}"))?;
-
     let mut downloaded: u64 = 0;
     let mut stream = resp.bytes_stream();
 
@@ -1684,7 +1739,6 @@ pub async fn download_update(
         } else {
             0
         };
-
         let _ = app.emit(
             "download-progress",
             serde_json::json!({
@@ -1695,16 +1749,7 @@ pub async fn download_update(
         );
     }
 
-    drop(file);
-
-    let path_str = file_path.to_string_lossy().to_string();
-
-    let _ = app.emit(
-        "download-complete",
-        serde_json::json!({ "path": &path_str }),
-    );
-
-    Ok(path_str)
+    Ok(())
 }
 
 /// Open the downloaded installer (NSIS setup exe / dmg / AppImage) using the
@@ -2059,6 +2104,8 @@ fn semver_triple(version: &str) -> Option<(u32, u32, u32)> {
 }
 
 /// Adaptation baseline against the kimi-code CLI:
+///   2.11.0       verified end to end ("current"; candidate-based secondary
+///                model pool, auto_review flag, provider registries)
 ///   2.10.1       verified end to end ("current"; adds the beta tui_dom flag
 ///                and preserves the new MCP, image and skills config fields)
 ///   2.10.0       verified end to end ("current"; adds the read_media_merged
@@ -2067,7 +2114,7 @@ fn semver_triple(version: &str) -> Option<(u32, u32, u32)> {
 ///                legacy session-meta fallback, audio/dynamic-tool capabilities,
 ///                kimi default base_url, revoked OAuth tombstone)
 ///   2.0.2–2.8.1  supported ("current"; earlier config baselines)
-///   >= 2.10.2    unverified — default to "unknown", never auto-"current"
+///   >= 2.11.1    unverified — default to "unknown", never auto-"current"
 ///   >= 0.43.1 quota parsing moved upstream — upgrade KimiSwitch ("outdated")
 ///   >= 0.43.0 the auto_session_title flag is gone ("partial")
 ///   <  0.43.0 untested ("unknown")
@@ -2079,7 +2126,7 @@ fn kimi_code_status(installed: Option<&str>) -> &'static str {
         return "not_installed";
     };
     match semver_triple(version) {
-        Some(t) if t > (2, 10, 1) => "unknown",
+        Some(t) if t > (2, 11, 0) => "unknown",
         Some(t) if t >= (2, 0, 2) => "current",
         Some(t) if t >= (0, 43, 1) => "outdated",
         Some(t) if t >= (0, 43, 0) => "partial",
@@ -2325,7 +2372,9 @@ mod kimi_code_version_tests {
         assert_eq!(kimi_code_status(Some("2.9.1")), "current");
         assert_eq!(kimi_code_status(Some("2.10.0")), "current");
         assert_eq!(kimi_code_status(Some("2.10.1")), "current");
-        assert_eq!(kimi_code_status(Some("2.10.2")), "unknown");
+        assert_eq!(kimi_code_status(Some("2.10.2")), "current");
+        assert_eq!(kimi_code_status(Some("2.11.0")), "current");
+        assert_eq!(kimi_code_status(Some("2.11.1")), "unknown");
         assert_eq!(kimi_code_status(Some("3.0.0")), "unknown");
         assert_eq!(kimi_code_status(Some("0.43.1")), "outdated");
         assert_eq!(kimi_code_status(Some("2.0.1")), "outdated");
@@ -2466,6 +2515,28 @@ mod asset_picker_tests {
         let url = pick_asset_for_os(&assets, "freebsd");
         assert_eq!(url, None);
     }
+
+    #[test]
+    fn github_download_adds_proxy_only_as_fallback() {
+        let direct = "https://github.com/billowliu2/KimiSwitch/releases/download/v0.9.6/Kimi.Switch_x64-setup.exe";
+        assert_eq!(
+            update_download_urls(direct),
+            vec![direct.to_string(), format!("{GH_PROXY_PREFIX}{direct}")]
+        );
+        let api = GITHUB_RELEASES_API;
+        assert_eq!(github_mirror_url(api).as_deref(), Some(
+            "https://gh-proxy.com/https://api.github.com/repos/billowliu2/KimiSwitch/releases?per_page=1"
+        ));
+    }
+
+    #[test]
+    fn non_github_and_existing_proxy_urls_are_not_rewritten() {
+        let gitea = "https://git.codingplan.site/admin/KimiCodeSwitch/releases/download/v0.9.6/setup.exe";
+        assert_eq!(update_download_urls(gitea), vec![gitea.to_string()]);
+        let proxied = format!("{GH_PROXY_PREFIX}{GITHUB_RELEASES_API}");
+        assert_eq!(update_download_urls(&proxied), vec![proxied]);
+        assert_eq!(github_mirror_url("https://github.com.evil.example/a"), None);
+    }
 }
 
 /// Open an external https/http URL in the system default browser.
@@ -2520,12 +2591,12 @@ pub async fn kimi_oauth_poll(
 /// `KIMI_CODE_LEGACY_FLAG` are probed too — the latter lets AgentSettingsPanel
 /// decide whether to dual-write the v1 engine's loop_control keys.
 ///
-/// As of Kimi Code 2.10.1 the upstream registry holds 9 flags, 6 of which have
-/// a `tui` stage: wait_for, notify_user, tower, prompt_prediction,
-/// read_media_merged, tui_dom. The other three (session_mentions,
-/// sidebar_multi_tab, context_inspector) are desktop/web-only and are not
-/// editable in this app, so their env vars are not probed. `worktree` and
-/// `auto_review` no longer exist upstream.
+/// As of Kimi Code 2.11.0 the upstream registry holds 9 flags, 5 of which have
+/// a `tui` stage: notify_user, tower, auto_review, prompt_prediction and
+/// tui_dom. wait_for retired and read_media_merged graduated. The other four
+/// (session_mentions, sidebar_multi_tab, context_inspector, ui_plugins) are
+/// desktop/web-only and are not editable in this app, so their env vars are
+/// not probed. `worktree` no longer exists upstream.
 ///
 /// Non-flag probes: `KIMI_CODE_LEGACY_FLAG` (v1 engine switch) and
 /// `KIMI_CODE_WATCH` (kimi-code 2.0.1+ `[watch] enabled` override) are not
@@ -2538,14 +2609,10 @@ pub async fn kimi_oauth_poll(
 ///
 /// Truthy values per the CLI: `1` / `true` / `yes` / `on` (case-insensitive);
 /// the raw values are returned and the truthy check happens on the frontend.
-static EXPERIMENTAL_FLAG_ENV_VARS: [(&str, &str); 6] = [
-    ("wait_for", "KIMI_CODE_EXPERIMENTAL_WAIT_FOR"),
+static EXPERIMENTAL_FLAG_ENV_VARS: [(&str, &str); 5] = [
     ("notify_user", "KIMI_CODE_EXPERIMENTAL_NOTIFY_USER"),
     ("tower", "KIMI_CODE_EXPERIMENTAL_TOWER"),
-    (
-        "read_media_merged",
-        "KIMI_CODE_EXPERIMENTAL_READ_MEDIA_MERGED",
-    ),
+    ("auto_review", "KIMI_CODE_EXPERIMENTAL_AUTO_REVIEW"),
     (
         "prompt_prediction",
         "KIMI_CODE_EXPERIMENTAL_PROMPT_PREDICTION",
@@ -2555,14 +2622,13 @@ static EXPERIMENTAL_FLAG_ENV_VARS: [(&str, &str); 6] = [
 
 #[tauri::command]
 pub fn get_experimental_env_status() -> HashMap<String, String> {
-    const VARS: [(&str, &str); 9] = [
-        // The six [experimental.cli] feature flags.
+    const VARS: [(&str, &str); 8] = [
+        // The five [experimental.cli] feature flags.
         EXPERIMENTAL_FLAG_ENV_VARS[0],
         EXPERIMENTAL_FLAG_ENV_VARS[1],
         EXPERIMENTAL_FLAG_ENV_VARS[2],
         EXPERIMENTAL_FLAG_ENV_VARS[3],
         EXPERIMENTAL_FLAG_ENV_VARS[4],
-        EXPERIMENTAL_FLAG_ENV_VARS[5],
         // Non-flag probes consumed by the frontend:
         ("master", "KIMI_CODE_EXPERIMENTAL_FLAG"),
         ("legacy", "KIMI_CODE_LEGACY_FLAG"),
@@ -2586,14 +2652,13 @@ mod experimental_env_probe_tests {
     use super::*;
 
     #[test]
-    fn experimental_env_probe_matches_kimi_code_2_10_1() {
+    fn experimental_env_probe_matches_kimi_code_2_11_0() {
         assert_eq!(
             EXPERIMENTAL_FLAG_ENV_VARS.map(|(_, name)| name),
             [
-                "KIMI_CODE_EXPERIMENTAL_WAIT_FOR",
                 "KIMI_CODE_EXPERIMENTAL_NOTIFY_USER",
                 "KIMI_CODE_EXPERIMENTAL_TOWER",
-                "KIMI_CODE_EXPERIMENTAL_READ_MEDIA_MERGED",
+                "KIMI_CODE_EXPERIMENTAL_AUTO_REVIEW",
                 "KIMI_CODE_EXPERIMENTAL_PROMPT_PREDICTION",
                 "KIMI_CODE_EXPERIMENTAL_TUI_DOM",
             ]

@@ -195,6 +195,9 @@ export const enTranslations: Record<TranslationKey, string> = {
   compactionMaxAttempts: "Max compaction attempts",
   compactionMaxAttemptsHint:
     "Retry limit after a failed context compaction. Empty or 0 leaves the key out of the config (upstream default 5).",
+  compactionTriggerRatio: "Automatic compaction trigger ratio",
+  compactionTriggerRatioHint:
+    "Compact when context usage reaches this ratio, from 0.5 to 0.99. Empty uses the upstream default 0.85. Env KIMI_LOOP_COMPACTION_TRIGGER_RATIO wins.",
   backgroundSettings: "Background Tasks ([task])",
   maxRunningTasks: "Max running tasks",
   maxRunningTasksDesc:
@@ -643,6 +646,9 @@ export const enTranslations: Record<TranslationKey, string> = {
   builtinSkillsSwitch: "Enable built-in product skills",
   builtinSkillsSwitchDesc:
     "Offer the built-in skills that explain Kimi Code itself to the model (on by default). Env KIMI_CODE_BUILTIN_PRODUCT_SKILLS wins.",
+  cloudInstructionsSwitch: "Use cloud model instructions",
+  cloudInstructionsSwitchDesc:
+    "With signed-in Kimi Code models, allow tuned cloud instructions to replace the CLI's bundled instructions (on by default); turn off to always use the bundled version.",
   mcpDeferredSwitch: "Load MCP tools on demand",
   mcpDeferredSwitchDesc:
     "MCP tools load only when needed (on by default; off puts every MCP tool into the context at once). New sessions; a per-server deferred setting in mcp.json wins.",
@@ -657,12 +663,11 @@ export const enTranslations: Record<TranslationKey, string> = {
     "Toggles are written to [experimental.cli] in config.toml; a single-feature env var outranks the config and locks its toggle; desktop-only flags are preserved but not editable here",
   flagTower: "Tower Mode",
   flagTowerDesc: "Enable tower mode: coordinate multiple agents on a shared objective (/tower command)",
-  flagWaitFor: "WaitFor Tool",
-  flagWaitForDesc: "The agent can wait for background tasks to finish within the current turn",
+  flagAutoReview: "Tool approval review",
+  flagAutoReviewDesc:
+    "In Ask When Needed and Never Ask modes, use a model to review Bash and MCP tool calls; may consume Kimi Code subscription quota (new sessions)",
   flagNotifyUser: "NotifyUser tool",
   flagNotifyUserDesc: "Experimental Updates panel: paginated progress messages from the main agent and subagents (off by default)",
-  flagReadMediaMerged: "Merged Read tool",
-  flagReadMediaMergedDesc: "Give the model a single Read tool for text, images, and videos instead of a separate ReadMediaFile tool (takes effect in new sessions)",
   flagPromptPrediction: "Prompt Prediction",
   flagPromptPredictionDesc: "Speculatively pre-compute the next turn's prompt output to speed up completion",
   flagTuiDom: "New fullscreen renderer",
@@ -683,18 +688,30 @@ export const enTranslations: Record<TranslationKey, string> = {
   secondaryModelInheritedContext: "Inherited context",
   secondaryModelInheritedEffort: "Inherited effort",
   secondaryModelInheritedHint:
-    "Subagents bind the selected model directly and inherit its context size and effort — no patch needed",
+    "Subagents bind the selected model directly. Context comes from its model entry; thinking uses the pool entry effort first, then the model's own default",
   secondaryModelHint:
     "Second model config bound to subagents by default; when unset, subagents inherit the primary model. Only the model reference is stored; subagents inherit all of that model's settings",
   secondaryModelPriorityHint:
-    "Priority (v2): tool model param (pool alias or primary) > default_model > inherit primary; (v1 legacy): tool param > model_preference > model > inherit primary",
+    "One candidate is selected automatically; with two or more, the main agent must pass the tool model parameter. follow_main adds inherit, providers dynamically include all models from selected providers, and every spawn reads the latest config",
 
   // Subagent model pool (secondary_model v2 keys)
   secondaryPoolUpgrade: "Upgrade to model pool",
   secondaryPoolUpgradeDesc:
-    "Writes default_model in sync with model (dual-write for both engines); more pool entries can be added afterwards",
+    "Migrate legacy model/default_model keys to the 2.11.0 models candidate table; add more candidates, provider groups and follow_main afterwards",
   secondaryPoolAddLabel: "Add pool entry",
   secondaryPoolAddPlaceholder: "Select a model to add to the pool…",
+  secondaryPoolEffort: "Subagent thinking effort",
+  secondaryPoolEffortDefault: "Model default",
+  secondaryPoolFollowMain: "Allow following the main model",
+  secondaryPoolFollowMainDesc:
+    "Add inherit to the candidates; when selected, the subagent inherits the current main model and its live thinking effort",
+  secondaryPoolProviders: "Include all models by provider",
+  secondaryPoolProvidersDesc:
+    "Selected providers contribute their current and future refreshed models; descriptions and efforts on same-named models entries take precedence",
+  secondaryPoolRule: "Model selection rule",
+  secondaryPoolRulePlaceholder: "Example: use a light model for search and summaries, and the main model for complex reasoning…",
+  secondaryPoolPinModel: "Use only this model",
+  secondaryPoolPinned: "Pinned",
   secondaryPoolRemove: "Remove",
   secondaryPoolDescPlaceholder: "Subagent routing description for this model…",
   secondaryPoolDescHint:
@@ -702,17 +719,14 @@ export const enTranslations: Record<TranslationKey, string> = {
   secondaryPoolPinsSingleModel:
     "The pool has a single entry (\"{alias}\"): every subagent uses it and no model parameter is offered at spawn time. Add a second alias to the pool to make the model selectable.",
   secondaryDeprecatedKeysTitle:
-    "These keys no longer take effect in kimi-code 2.5.0: {keys}",
+    "These keys no longer take effect in the current Kimi Code version: {keys}",
   secondaryDeprecatedKeysDesc:
     "The current version ignores them, and saving this page removes them from [secondary_model]. Configure model capabilities, context size and output limits on the [models.\"<alias>\"] entry instead.",
   secondaryDeprecatedForceDesc:
-    "force was removed: a lone default_model already pins every subagent to that model, so force has nothing left to express.",
+    "force was removed: keeping just one candidate in models already pins every subagent to that model.",
   secondaryModelClear: "Clear subagent config",
-  secondaryPoolErrorPrimaryReserved:
-    "\"{alias}\" is a reserved alias and cannot be a pool entry",
-  secondaryPoolErrorDefaultRequired: "default_model is required when pool entries exist",
-  secondaryPoolErrorDefaultNotInPool: "Default model \"{alias}\" is not in the pool",
-  secondaryPoolErrorAliasNotInModels: "Model \"{alias}\" is not registered in [models]",
+  secondaryPoolErrorInheritReserved:
+    "\"{alias}\" is reserved for follow_main and cannot be a pool entry",
 
   // Kimi Code WebUI quick open
   webuiSection: "Kimi Code WebUI",

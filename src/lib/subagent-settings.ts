@@ -1,4 +1,8 @@
-import type { ExperimentalEnvStatus, SecondaryModelConfig } from "../types";
+import type {
+  ExperimentalEnvStatus,
+  SecondaryModelConfig,
+  SecondaryModelEntry,
+} from "../types";
 
 /**
  * Helpers for the `[experimental]` and `[secondary_model]` sections of the
@@ -53,16 +57,10 @@ export interface ExperimentalFlagDef {
 /**
  * Flags registered upstream with a `tui` stage — the only ones this app edits.
  * Mirrors the per-feature flag definitions under
- * packages/agent-core-v2/src at kimi-code 2.10.1; keep the env-var list in sync
+ * packages/agent-core-v2/src at kimi-code 2.11.0; keep the env-var list in sync
  * with `EXPERIMENTAL_FLAG_ENV_VARS` in src-tauri/src/commands.rs.
  */
 export const EXPERIMENTAL_FLAGS: ExperimentalFlagDef[] = [
-  {
-    id: "wait_for",
-    envVar: "KIMI_CODE_EXPERIMENTAL_WAIT_FOR",
-    stage: "experimental",
-    effectTiming: "immediate",
-  },
   {
     id: "notify_user",
     envVar: "KIMI_CODE_EXPERIMENTAL_NOTIFY_USER",
@@ -76,8 +74,8 @@ export const EXPERIMENTAL_FLAGS: ExperimentalFlagDef[] = [
     effectTiming: "restart",
   },
   {
-    id: "read_media_merged",
-    envVar: "KIMI_CODE_EXPERIMENTAL_READ_MEDIA_MERGED",
+    id: "auto_review",
+    envVar: "KIMI_CODE_EXPERIMENTAL_AUTO_REVIEW",
     stage: "experimental",
     effectTiming: "next-session",
   },
@@ -100,6 +98,7 @@ export const DESKTOP_ONLY_EXPERIMENTAL_FLAGS = [
   "session_mentions",
   "sidebar_multi_tab",
   "context_inspector",
+  "ui_plugins",
 ] as const;
 
 export const EXPERIMENTAL_MASTER_ENV = "KIMI_CODE_EXPERIMENTAL_FLAG";
@@ -295,39 +294,25 @@ export function setBetaMaster(
 // [secondary_model] — subagent model pool
 // ---------------------------------------------------------------------------
 
-/**
- * Parsed subagent model pool (`[secondary_model]` v2 keys). The currently
- * effective default is `defaultModel ?? model` (v2 pool key first, legacy v1
- * recipe key as fallback).
- *
- * kimi-code 2.5.0 (#4418) changed what the pool *means*: subagents run only on
- * listed entries, `primary` is no longer an implicit choice (it is reserved for
- * Tower spawn), and a single-entry pool (or a lone `default_model`) pins every
- * spawn without offering a `model` parameter at all. `force` is gone: a lone
- * `default_model` already pins every subagent.
- */
+export type { SecondaryModelEntry } from "../types";
+
+/** Parsed candidate pool. Legacy default keys are exposed only to migrate the
+ * simple picker; writers always emit the 2.11.0 shape. */
 export interface SubagentModelPool {
-  /** v2 pool default (`default_model`). */
   defaultModel?: string;
-  /** Legacy v1 recipe key (`model`), kept in sync with `defaultModel`. */
   model?: string;
-  /** `[models]` table (alias → description); non-string values dropped. */
-  models: Record<string, string>;
+  models: Record<string, SecondaryModelEntry>;
+  followMain?: boolean;
+  providers?: string[];
+  rule?: string;
 }
 
-/**
- * Keys the kimi-code 2.5.0 engine no longer reads anywhere in
- * `[secondary_model]` (#4418): `force`, plus the model-tuning overrides that
- * never took effect in the v2 engine — subagents bind the `[models]` entry as
- * configured, so tuning belongs on `[models.<alias>]`.
- *
- * Every write path drops these instead of carrying them forward, so a save
- * migrates the section and the CLI stops warning about them. Reads report them
- * separately (see `getDeprecatedSecondaryModelKeys`) so the UI can explain the
- * cleanup before it happens rather than silently editing the user's file.
- * `default_effort` is deliberately absent: it is still valid.
- */
+/** Keys removed upstream. Every writer drops them and the pre-2.11 default
+ * aliases, while preserving unrelated fields and the new pool settings. */
 const DEPRECATED_SECONDARY_MODEL_KEYS: ReadonlySet<string> = new Set([
+  "default_model",
+  "model",
+  "default_effort",
   "force",
   "max_context_size",
   "max_input_size",
@@ -340,8 +325,6 @@ const DEPRECATED_SECONDARY_MODEL_KEYS: ReadonlySet<string> = new Set([
   "off_effort",
 ]);
 
-/** Upstream's own ordering, so the UI lists keys the way the CLI's warning
- *  does (`force` first, then the tuning keys). */
 const DEPRECATED_SECONDARY_MODEL_ORDER: readonly string[] = [
   "force",
   "max_context_size",
@@ -353,10 +336,9 @@ const DEPRECATED_SECONDARY_MODEL_ORDER: readonly string[] = [
   "adaptive_thinking",
   "support_efforts",
   "off_effort",
+  "default_effort",
 ];
 
-/** Copy a `[secondary_model]` section, dropping the keys 2.5.0 removed.
- *  Every writer funnels through this so the cleanup cannot be forgotten. */
 function carrySecondaryModelSection(
   section: Record<string, unknown>
 ): Record<string, unknown> {
@@ -368,130 +350,145 @@ function carrySecondaryModelSection(
   return next;
 }
 
-/**
- * Keys present in `[secondary_model]` that kimi-code 2.5.0 ignores, in the
- * order the CLI's warning lists them. Empty when the section is absent or
- * carries nothing deprecated.
- */
+/** Deprecated keys reported before a write removes them. Legacy default
+ * aliases are migrated silently; these fields have no current meaning. */
 export function getDeprecatedSecondaryModelKeys(rawOther: unknown): string[] {
   const section = asRecord(asRecord(rawOther)["secondary_model"]);
   return DEPRECATED_SECONDARY_MODEL_ORDER.filter((key) => key in section);
 }
 
+function readSecondaryModelEntry(value: unknown): SecondaryModelEntry | undefined {
+  if (typeof value === "string") return value;
+  if (!isPlainObject(value)) return undefined;
+  const out: { description?: string; effort?: string } = {};
+  if (typeof value.description === "string") out.description = value.description;
+  if (typeof value.effort === "string") out.effort = value.effort;
+  return Object.keys(out).length > 0 ? out : "";
+}
+
 /** Read `[secondary_model]` from raw_other; `{}` when absent. */
 export function getSecondaryModel(rawOther: unknown): SecondaryModelConfig {
-  const section = asRecord(rawOther)["secondary_model"];
-  const cfg = asRecord(section);
+  const cfg = asRecord(asRecord(rawOther)["secondary_model"]);
   const out: SecondaryModelConfig = {};
   if (typeof cfg.default_model === "string" && cfg.default_model !== "")
     out.default_model = cfg.default_model;
   if (typeof cfg.model === "string" && cfg.model !== "") out.model = cfg.model;
-  const models = asRecord(cfg.models);
-  const pool: Record<string, string> = {};
-  for (const [k, v] of Object.entries(models)) {
-    if (typeof v === "string") pool[k] = v;
-  }
-  if (Object.keys(pool).length > 0) out.models = pool;
   if (typeof cfg.default_effort === "string" && cfg.default_effort !== "")
     out.default_effort = cfg.default_effort;
+  const models: Record<string, SecondaryModelEntry> = {};
+  for (const [alias, value] of Object.entries(asRecord(cfg.models))) {
+    const entry = readSecondaryModelEntry(value);
+    if (entry !== undefined) models[alias] = entry;
+  }
+  if (Object.keys(models).length > 0) out.models = models;
+  if (cfg.follow_main === true) out.follow_main = true;
+  if (Array.isArray(cfg.providers)) {
+    const providers = [...new Set(cfg.providers.filter(
+      (p): p is string => typeof p === "string" && p.trim().length > 0
+    ))];
+    if (providers.length > 0) out.providers = providers;
+  }
+  if (typeof cfg.rule === "string") out.rule = cfg.rule;
   return out;
 }
 
-/** Read the v2 subagent model pool from raw_other; `undefined` when there is
- *  no `[secondary_model]` section or it is empty. The effective default is
- *  `defaultModel ?? model`. */
+/** Read the 2.11.0 candidate pool, retaining legacy defaults only when the
+ * upstream legacy form is present (`models` and `providers` both absent). */
 export function getSubagentModelPool(
   rawOther: unknown
 ): SubagentModelPool | undefined {
   const section = asRecord(asRecord(rawOther)["secondary_model"]);
-  if (Object.keys(section).length === 0) return undefined;
-  const models: Record<string, string> = {};
-  for (const [k, v] of Object.entries(asRecord(section["models"]))) {
-    if (typeof v === "string") models[k] = v;
-  }
+  const cfg = getSecondaryModel(rawOther);
+  const models = cfg.models ?? {};
   const out: SubagentModelPool = { models };
-  if (typeof section["default_model"] === "string" && section["default_model"] !== "")
-    out.defaultModel = section["default_model"];
-  if (typeof section["model"] === "string" && section["model"] !== "")
-    out.model = section["model"];
+  if (cfg.follow_main === true) out.followMain = true;
+  if (cfg.providers) out.providers = [...cfg.providers];
+  if (cfg.rule !== undefined) out.rule = cfg.rule;
+  if (section.models === undefined && section.providers === undefined) {
+    if (cfg.default_model) out.defaultModel = cfg.default_model;
+    if (cfg.model) out.model = cfg.model;
+  }
+  const hasLegacyDefault = out.defaultModel !== undefined || out.model !== undefined;
+  if (Object.keys(models).length === 0 && !out.providers && !hasLegacyDefault) {
+    return undefined;
+  }
   return out;
 }
 
-/**
- * Write `[secondary_model]` picking the given alias as the subagent model.
- *
- * Pool-aware: when a pool exists (`models` table or `default_model` present)
- * the alias becomes the v2 default (added to the `models` table with an empty
- * description when missing) and the legacy `model` key is synced; the rest of
- * the section — unknown fields, `default_effort` — is preserved while the keys
- * 2.5.0 removed are dropped. This keeps usage records keyed on the real model
- * alias instead of the synthesized `__secondary__` derived entry.
- *
- * Without a pool the legacy single-model form is written: only `model`, with
- * every deprecated key dropped so stale patches are cleaned up when the model
- * is re-picked; unknown fields are preserved.
- */
+function materializeSecondaryModels(rawOther: unknown): Record<string, SecondaryModelEntry> {
+  const section = asRecord(asRecord(rawOther)["secondary_model"]);
+  const cfg = getSecondaryModel(rawOther);
+  const models = { ...(cfg.models ?? {}) };
+  if (section.models === undefined && section.providers === undefined) {
+    const legacy = cfg.default_model ?? cfg.model;
+    if (legacy && !(legacy in models)) models[legacy] = "";
+  }
+  return models;
+}
+
+function withEntryDescription(
+  entry: SecondaryModelEntry | undefined,
+  description: string
+): SecondaryModelEntry {
+  if (entry !== undefined && typeof entry !== "string" && entry.effort) {
+    return { ...entry, description };
+  }
+  return description;
+}
+
+function withEntryEffort(
+  entry: SecondaryModelEntry | undefined,
+  effort: string
+): SecondaryModelEntry {
+  const description = typeof entry === "string" ? entry : entry?.description ?? "";
+  return effort ? { description, effort } : description;
+}
+
+/** Pin every subagent to one candidate, mirroring `/secondary-model` in
+ * 2.11.0: other candidates, providers and follow_main are removed, while the
+ * selected entry's description/effort and the overall rule are retained. */
 export function setSecondaryModelOnly(
   rawOther: unknown,
   alias: string
 ): unknown {
   const root = { ...asRecord(rawOther) };
   const section = asRecord(asRecord(rawOther)["secondary_model"]);
-  const next: Record<string, unknown> = carrySecondaryModelSection(section);
-  const hasPool =
-    section["models"] !== undefined || section["default_model"] !== undefined;
-  if (hasPool) {
-    next.default_model = alias;
-    next.model = alias;
-    const models: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(asRecord(next.models))) models[k] = v;
-    if (!(alias in models)) models[alias] = "";
-    next.models = models;
-  } else {
-    next.model = alias;
-  }
+  const next = carrySecondaryModelSection(section);
+  delete next.providers;
+  delete next.follow_main;
+  next.models = { [alias]: materializeSecondaryModels(rawOther)[alias] ?? "" };
   root.secondary_model = next;
   return root;
 }
 
-/**
- * Rebuild the subagent model pool atomically. `default_model` and `model` are
- * written with the same value — the effective default, `defaultModel ?? model`
- * — plus the `models` table; unknown fields in the section are preserved while
- * the keys 2.5.0 removed are dropped. An empty `models` table is omitted: the
- * engine requires `default_model` to be a key of the table, so an empty table
- * can never be valid, and omitting it keeps the implicit single-entry form.
- */
+/** Rebuild the candidate pool using only the 2.11.0 fields. */
 export function setSubagentModelPool(
   rawOther: unknown,
   pool: SubagentModelPool
 ): unknown {
   const root = { ...asRecord(rawOther) };
   const section = asRecord(asRecord(rawOther)["secondary_model"]);
-  const next: Record<string, unknown> = carrySecondaryModelSection(section);
-  const effective = pool.defaultModel ?? pool.model;
-  if (effective) {
-    next.default_model = effective;
-    next.model = effective;
+  const next = carrySecondaryModelSection(section);
+  const models = { ...pool.models };
+  const legacy = pool.defaultModel ?? pool.model;
+  if (legacy && Object.keys(models).length === 0) models[legacy] = "";
+  if (Object.keys(models).length > 0) next.models = models;
+  else delete next.models;
+  if (pool.followMain === true) next.follow_main = true;
+  else delete next.follow_main;
+  if (pool.providers && pool.providers.length > 0) {
+    next.providers = [...new Set(pool.providers)];
   } else {
-    delete next.default_model;
-    delete next.model;
+    delete next.providers;
   }
-  if (Object.keys(pool.models).length > 0) {
-    next.models = { ...pool.models };
-  } else {
-    delete next.models;
-  }
-  root.secondary_model = next;
+  if (pool.rule && pool.rule.trim()) next.rule = pool.rule;
+  else delete next.rule;
+  if (Object.keys(next).length > 0) root.secondary_model = next;
+  else delete root.secondary_model;
   return root;
 }
 
-/** Add or update one alias in the pool `models` table. When the section is
- *  the implicit single-entry form (a `default_model`/`model` but no table),
- *  the effective default is materialized into the table first — otherwise the
- *  new table would fail the engine rule "default_model must be a pool key".
- *  The rest of the section (unknown fields, `default_effort`) is preserved
- *  while the keys 2.5.0 removed are dropped. */
+/** Add or update a candidate description without dropping its effort. */
 export function upsertSubagentPoolEntry(
   rawOther: unknown,
   alias: string,
@@ -499,150 +496,111 @@ export function upsertSubagentPoolEntry(
 ): unknown {
   const root = { ...asRecord(rawOther) };
   const section = asRecord(asRecord(rawOther)["secondary_model"]);
-  const next: Record<string, unknown> = carrySecondaryModelSection(section);
-  const models: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(asRecord(next.models))) models[k] = v;
-  const effectiveDefault =
-    typeof next.default_model === "string" && next.default_model !== ""
-      ? next.default_model
-      : typeof next.model === "string" && next.model !== ""
-        ? next.model
-        : undefined;
-  if (effectiveDefault !== undefined && !(effectiveDefault in models)) {
-    models[effectiveDefault] = "";
-  }
-  models[alias] = description;
+  const next = carrySecondaryModelSection(section);
+  const models = materializeSecondaryModels(rawOther);
+  models[alias] = withEntryDescription(models[alias], description);
   next.models = models;
-  if (effectiveDefault !== undefined) {
-    next.default_model = effectiveDefault;
-    next.model = effectiveDefault;
-  }
   root.secondary_model = next;
   return root;
 }
 
-/**
- * Remove one alias from the pool `models` table. If it was the default, the
- * default falls back to the first remaining key (`default_model` and `model`
- * are both synced). Removing the last entry drops the `models` table and
- * leaves `default_model`/`model` in place — the implicit single-entry pool.
- */
+/** Remove a candidate. Provider groups, follow_main and the selection rule
+ * remain configured; no legacy default is synthesized. */
 export function removeSubagentPoolEntry(
   rawOther: unknown,
   alias: string
 ): unknown {
   const root = { ...asRecord(rawOther) };
   const section = asRecord(asRecord(rawOther)["secondary_model"]);
-  const next: Record<string, unknown> = carrySecondaryModelSection(section);
-  const models: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(asRecord(next.models))) {
-    if (k !== alias) models[k] = v;
-  }
-  const remaining = Object.keys(models);
-  if (remaining.length === 0) {
-    delete next.models;
-  } else {
-    next.models = models;
-    if (next.default_model === alias) {
-      next.default_model = remaining[0];
-      next.model = remaining[0];
-    }
-  }
-  root.secondary_model = next;
+  const next = carrySecondaryModelSection(section);
+  const models = materializeSecondaryModels(rawOther);
+  delete models[alias];
+  if (Object.keys(models).length > 0) next.models = models;
+  else delete next.models;
+  if (Object.keys(next).length > 0) root.secondary_model = next;
+  else delete root.secondary_model;
   return root;
 }
 
-/** Set the pool default alias, syncing `default_model` and `model`; the alias
- *  is added to the `models` table with an empty description when missing. */
+/** Pin the pool to one alias (the 2.11.0 replacement for a default key). */
 export function setSubagentDefault(
   rawOther: unknown,
   alias: string
 ): unknown {
+  return setSecondaryModelOnly(rawOther, alias);
+}
+
+export function setSubagentFollowMain(rawOther: unknown, enabled: boolean): unknown {
   const root = { ...asRecord(rawOther) };
   const section = asRecord(asRecord(rawOther)["secondary_model"]);
-  const next: Record<string, unknown> = carrySecondaryModelSection(section);
-  const models: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(asRecord(next.models))) models[k] = v;
-  if (!(alias in models)) models[alias] = "";
-  next.models = models;
-  next.default_model = alias;
-  next.model = alias;
-  root.secondary_model = next;
+  const next = carrySecondaryModelSection(section);
+  const models = materializeSecondaryModels(rawOther);
+  if (Object.keys(models).length > 0) next.models = models;
+  if (enabled) next.follow_main = true;
+  else delete next.follow_main;
+  if (Object.keys(next).length > 0) root.secondary_model = next;
+  else delete root.secondary_model;
   return root;
 }
 
-/** Keys of validation errors, mirroring the kimi-code engine checks. */
-export type ValidationErrorKey =
-  | "primaryReserved"
-  | "defaultRequired"
-  | "defaultNotInPool"
-  | "aliasNotInModels";
+export function setSubagentProviders(rawOther: unknown, providers: string[]): unknown {
+  const root = { ...asRecord(rawOther) };
+  const section = asRecord(asRecord(rawOther)["secondary_model"]);
+  const next = carrySecondaryModelSection(section);
+  const models = materializeSecondaryModels(rawOther);
+  if (Object.keys(models).length > 0) next.models = models;
+  const unique = [...new Set(providers.filter((p) => p.trim().length > 0))];
+  if (unique.length > 0) next.providers = unique;
+  else delete next.providers;
+  if (Object.keys(next).length > 0) root.secondary_model = next;
+  else delete root.secondary_model;
+  return root;
+}
 
-/** A pool validation error; `params` carries the offending alias. */
+export function setSubagentRule(rawOther: unknown, rule: string): unknown {
+  const root = { ...asRecord(rawOther) };
+  const section = asRecord(asRecord(rawOther)["secondary_model"]);
+  const next = carrySecondaryModelSection(section);
+  const models = materializeSecondaryModels(rawOther);
+  if (Object.keys(models).length > 0) next.models = models;
+  if (rule.trim()) next.rule = rule;
+  else delete next.rule;
+  if (Object.keys(next).length > 0) root.secondary_model = next;
+  else delete root.secondary_model;
+  return root;
+}
+
+export function setSubagentPoolEntryEffort(
+  rawOther: unknown,
+  alias: string,
+  effort: string
+): unknown {
+  const root = { ...asRecord(rawOther) };
+  const section = asRecord(asRecord(rawOther)["secondary_model"]);
+  const next = carrySecondaryModelSection(section);
+  const models = materializeSecondaryModels(rawOther);
+  models[alias] = withEntryEffort(models[alias], effort);
+  next.models = models;
+  root.secondary_model = next;
+  return root;
+}
+/** 2.11.0 reserves `inherit` for `follow_main`; unresolved aliases are allowed
+ * to remain in the file and are reported by the CLI only when spawned. */
+export type ValidationErrorKey = "inheritReserved";
+
 export interface PoolValidationError {
   key: ValidationErrorKey;
   params?: Record<string, string>;
 }
 
-/**
- * Mirror the kimi-code engine validation for the subagent model pool
- * (violations fail the kimi session with CONFIG_INVALID):
- * 1. `"primary"` is reserved and cannot be a pool key;
- * 2. a `models` table requires `default_model`;
- * 3. `default_model` must be a key of the `models` table;
- * 4. every pool key must resolve in the top-level `[models]` registry.
- *
- * The two former `force` rules are gone with the key itself (kimi-code 2.5.0,
- * #4418): a lone `default_model` already pins every subagent, so there is
- * nothing left for `force` to express and a leftover `force` key is ignored by
- * the engine rather than treated as a config error.
- *
- * `availableAliases` is the set of top-level `[models]` aliases. A pool
- * without a `models` table is the implicit single-entry form: only the
- * effective default is checked against the registry.
- */
 export function validateSubagentPool(
   pool: SubagentModelPool,
-  availableAliases: string[]
+  _availableAliases: string[]
 ): PoolValidationError[] {
-  const errors: PoolValidationError[] = [];
-  const { defaultModel, model, models } = pool;
-  const effectiveDefault = defaultModel ?? model;
-  const poolKeys = Object.keys(models);
-  const hasPoolTable = poolKeys.length > 0;
-  const registry = new Set(availableAliases);
-
-  const aliasError = (alias: string) => {
-    if (alias !== "primary" && !registry.has(alias)) {
-      errors.push({ key: "aliasNotInModels", params: { alias } });
-    }
-  };
-
-  // Rule 1: "primary" is reserved as a pool key.
-  if (effectiveDefault === "primary") {
-    errors.push({ key: "primaryReserved", params: { alias: "primary" } });
+  if (Object.hasOwn(pool.models, "inherit") || pool.defaultModel === "inherit" || pool.model === "inherit") {
+    return [{ key: "inheritReserved", params: { alias: "inherit" } }];
   }
-  for (const key of poolKeys) {
-    if (key === "primary") {
-      errors.push({ key: "primaryReserved", params: { alias: key } });
-    }
-  }
-
-  // Rule 2: a `models` table requires `default_model`.
-  if (hasPoolTable && !defaultModel) {
-    errors.push({ key: "defaultRequired" });
-  }
-
-  // Rule 3: `default_model` must be a key of the `models` table.
-  if (hasPoolTable && defaultModel && !(defaultModel in models)) {
-    errors.push({ key: "defaultNotInPool", params: { alias: defaultModel } });
-  }
-
-  // Rule 4: every pool key must resolve in the `[models]` registry.
-  for (const key of poolKeys) aliasError(key);
-  if (!hasPoolTable && effectiveDefault) aliasError(effectiveDefault);
-
-  return errors;
+  return [];
 }
 
 /** Remove `[secondary_model]` entirely (the "not configured" option). */

@@ -231,6 +231,15 @@ export function AgentSettingsPanel({ rawOther, onChange, models, defaultModel }:
           value={settings.loop_control?.compaction_max_attempts ?? 5}
           onChange={(v) => updateLoopControl({ compaction_max_attempts: v })}
         />
+        <NumberField
+          label={t("compactionTriggerRatio")}
+          value={settings.loop_control?.compaction_trigger_ratio ?? 0.85}
+          min={0.5}
+          max={0.99}
+          step={0.01}
+          onChange={(v) => updateLoopControl({ compaction_trigger_ratio: v })}
+        />
+        <p className="text-xs text-content-muted">{t("compactionTriggerRatioHint")}</p>
         <p className="text-xs text-content-muted">{t("compactionMaxAttemptsHint")}</p>
       </Card>
 

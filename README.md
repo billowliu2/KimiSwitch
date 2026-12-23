@@ -56,6 +56,7 @@
 ## 下载
 
 - **Windows**: [GitHub Releases](https://github.com/billowliu2/KimiSwitch/releases/latest) → `.exe`（NSIS 安装包；**自 v0.8.3 起 Windows 以 NSIS 为主，MSI 不再主动发布**，历史版本 `.msi` 仍可下载）
+- **国内镜像**: [Gitea Releases](https://git.codingplan.site/admin/KimiCodeSwitch/releases)（同步发布 Windows 安装包，无法访问 GitHub 时可从这里下载）
 - **macOS**: [GitHub Releases](https://github.com/billowliu2/KimiSwitch/releases/latest) → `.dmg`（**未签名**，仅 Apple Silicon / M 系列芯片）。安装请下载 Release 附带的 `install-macos.sh` 一键处理：
 
   ```bash
@@ -249,7 +250,7 @@
 - **语言**：简体中文 / English
 - **常规开关**（高级设置 → 实验功能开关之前）：新会话权限模式（手动确认 / 自动 / YOLO）、匿名遥测、新会话默认 Plan 模式、合并全部可用技能、启用内置产品技能、MCP 工具按需加载、上下文用量口径；写入 config.toml 顶层或对应配置段，等于上游默认值时不写入，环境变量始终优先
 - **版本**：当前版本 + 上次检查时间
-- **更新检查**：启动自动 + 每 8 小时周期 + 手动检查；下载带进度条；下载完成后引导安装
+- **更新检查**：启动自动 + 每 8 小时周期 + 手动检查；Gitea 国内主通道，GitHub 失败后回退 gh-proxy 镜像；下载带进度条，安装包下载失败自动切换镜像，完成后引导安装
 
 ### 窗口与托盘
 

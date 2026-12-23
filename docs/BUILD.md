@@ -10,10 +10,10 @@ Prerequisites: Rust stable, Node 20, Microsoft C++ Build Tools, WebView2.
 
 ```bash
 npm ci
-npm run tauri build -- --bundles msi
+npm run tauri build -- --bundles nsis
 ```
 
-Output: `src-tauri/target/release/bundle/msi/`.
+Output: `src-tauri/target/release/bundle/nsis/`.
 
 ### macOS
 
@@ -81,8 +81,8 @@ git push origin v0.7.0
 
 | OS      | Extension  |
 |---------|------------|
-| Windows | `.msi`     |
+| Windows | `-setup.exe` (NSIS; historical releases fall back to `.msi`) |
 | macOS   | `.dmg`     |
 | Linux   | `.AppImage` (preferred; deb / rpm downloadable manually from the release page) |
 
-If the preferred extension is missing, the UI falls back to opening the release page.
+Update checks try the domestic Gitea release first, then GitHub, then the same GitHub API through `gh-proxy.com`. Installer downloads try the official URL before its GitHub mirror; non-GitHub URLs are never rewritten. If no suitable asset exists, the UI opens the release page.

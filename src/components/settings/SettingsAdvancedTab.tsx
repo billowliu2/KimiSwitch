@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useTranslation } from "../../i18n";
 import type { TranslationKey } from "../../i18n/zh";
-import type { ExperimentalEnvStatus, Model } from "../../types";
+import type { ExperimentalEnvStatus, Model, SecondaryModelEntry } from "../../types";
 import {
   EXPERIMENTAL_FLAGS,
   EXPERIMENTAL_MASTER_ENV,
@@ -17,6 +17,10 @@ import {
   setExperimentalFlag,
   setSecondaryModelOnly,
   setSubagentDefault,
+  setSubagentFollowMain,
+  setSubagentPoolEntryEffort,
+  setSubagentProviders,
+  setSubagentRule,
   upsertSubagentPoolEntry,
   validateSubagentPool,
   type ExperimentalFlagDef,
@@ -79,10 +83,9 @@ const EFFORT_LABELS: Record<(typeof EFFORTS)[number], TranslationKey> = {
 };
 
 const FLAG_LABELS: Record<string, { name: TranslationKey; desc: TranslationKey }> = {
-  wait_for: { name: "flagWaitFor", desc: "flagWaitForDesc" },
   notify_user: { name: "flagNotifyUser", desc: "flagNotifyUserDesc" },
   tower: { name: "flagTower", desc: "flagTowerDesc" },
-  read_media_merged: { name: "flagReadMediaMerged", desc: "flagReadMediaMergedDesc" },
+  auto_review: { name: "flagAutoReview", desc: "flagAutoReviewDesc" },
   prompt_prediction: { name: "flagPromptPrediction", desc: "flagPromptPredictionDesc" },
   tui_dom: { name: "flagTuiDom", desc: "flagTuiDomDesc" },
 };
@@ -100,35 +103,35 @@ const TOKEN_STRATEGY_LABELS: Record<TokenCountingStrategy, TranslationKey> = {
 
 /** Validation-error i18n key per engine rule, for the pre-write self-check. */
 const POOL_ERROR_KEYS: Record<ValidationErrorKey, TranslationKey> = {
-  primaryReserved: "secondaryPoolErrorPrimaryReserved",
-  defaultRequired: "secondaryPoolErrorDefaultRequired",
-  defaultNotInPool: "secondaryPoolErrorDefaultNotInPool",
-  aliasNotInModels: "secondaryPoolErrorAliasNotInModels",
+  inheritReserved: "secondaryPoolErrorInheritReserved",
 };
 
 /**
- * One row of the subagent model pool: default radio + alias + editable
- * description (saved on blur/Enter via the parent's write chain) + remove.
- * The description input keeps a local draft so typing is not persisted per
- * keystroke; everything else is derived from `rawOther` on each render.
+ * One row of the subagent model pool: pin-to-one control + alias + editable
+ * description and per-entry effort + remove. Text edits commit on blur/Enter;
+ * everything else is derived from `rawOther` on each render.
  */
 function PoolEntryRow({
   alias,
   displayName,
   description,
+  effort,
   isDefault,
   canRemove,
   onSetDefault,
   onSave,
+  onSaveEffort,
   onRemove,
 }: {
   alias: string;
   displayName: string | null;
   description: string;
+  effort: string;
   isDefault: boolean;
   canRemove: boolean;
   onSetDefault: (alias: string) => void;
   onSave: (alias: string, description: string) => void;
+  onSaveEffort: (alias: string, effort: string) => void;
   onRemove: (alias: string) => void;
 }) {
   const { t } = useTranslation();
@@ -144,7 +147,7 @@ function PoolEntryRow({
       <input
         type="radio"
         checked={isDefault}
-        aria-label={t("setDefault")}
+        aria-label={t("secondaryPoolPinModel")}
         onChange={() => onSetDefault(alias)}
         className="shrink-0 accent-blue-600 focus:ring-blue-500"
       />
@@ -154,7 +157,7 @@ function PoolEntryRow({
       )}
       {isDefault && (
         <span className="shrink-0 text-xs text-blue-600 dark:text-blue-400 border border-blue-500/30 rounded px-1">
-          {t("default")}
+          {t("secondaryPoolPinned")}
         </span>
       )}
       <input
@@ -174,6 +177,20 @@ function PoolEntryRow({
         }}
         className="flex-1 min-w-0 bg-input border border-border rounded px-2 py-1 text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none"
       />
+      <select
+        aria-label={t("secondaryPoolEffort")}
+        value={effort}
+        onChange={(e) => onSaveEffort(alias, e.target.value)}
+        className="w-28 shrink-0 bg-input border border-border rounded px-2 py-1 text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none"
+      >
+        <option value="">{t("secondaryPoolEffortDefault")}</option>
+        {[...EFFORTS, "off"].map((tier) => (
+          <option key={tier} value={tier}>{tier}</option>
+        ))}
+        {effort && ![...EFFORTS, "off"].includes(effort) && (
+          <option value={effort}>{effort}</option>
+        )}
+      </select>
       {canRemove && (
         <button
           type="button"
@@ -304,25 +321,15 @@ export function SettingsAdvancedTab({
 
   const pool = getSubagentModelPool(rawOther);
   const poolKeys = pool ? Object.keys(pool.models) : [];
-  // View selection: no/empty section or a bare legacy `model` → simple view;
-  // a `models` table or `default_model` → pool management view.
   const isPoolView =
-    !!pool && (poolKeys.length > 0 || pool.defaultModel !== undefined);
-  // Effective default: v2 pool key first, legacy v1 recipe key as fallback.
-  const effectiveDefault = pool ? pool.defaultModel ?? pool.model : undefined;
-  // "Upgrade" only makes sense for the bare legacy form: it materializes the
-  // single `model` alias into the pool table, which is what 2.5.0 expects now
-  // that `force` no longer expresses "pin everything to one model".
+    !!pool && (poolKeys.length > 0 || pool.defaultModel !== undefined || !!pool.providers);
+  // 2.11.0 has no pool default. A lone legacy alias or a single candidate is
+  // shown only to explain which model is pinned.
+  const effectiveDefault = pool
+    ? pool.defaultModel ?? pool.model ?? (poolKeys.length === 1 ? poolKeys[0] : undefined)
+    : undefined;
   const canUpgrade = !!pool && !isPoolView && pool.model !== undefined;
-  // Keys upstream stopped reading in 2.5.0; listed so the cleanup on save is
-  // explained up front instead of looking like the app edited the file on its
-  // own.
   const deprecatedKeys = getDeprecatedSecondaryModelKeys(rawOther);
-  // A pool with a single entry pins every subagent and hides the spawn-time
-  // `model` parameter upstream — worth stating, since it is the one case where
-  // the pool silently removes a choice.
-  // Beta master switch (master env var or `[experimental.cli] beta`): on, it
-  // forces every beta-stage flag on and locks their toggles.
   const betaMasterOn = isBetaMasterOn(rawOther, env);
 
   const aliasList = Object.keys(models).sort();
@@ -331,6 +338,10 @@ export function SettingsAdvancedTab({
     models[alias]?.display_name
       ? `${alias}（${models[alias].display_name}）`
       : alias;
+  const entryDescription = (entry: SecondaryModelEntry | undefined): string =>
+    typeof entry === "string" ? entry : entry?.description ?? "";
+  const entryEffort = (entry: SecondaryModelEntry | undefined): string =>
+    typeof entry === "object" && entry !== null ? entry.effort ?? "" : "";
 
   // Rows of the pool view: every `models` table key plus the effective default
   // when it is not already in the table (the implicit single-entry form).
@@ -339,9 +350,21 @@ export function SettingsAdvancedTab({
       ? [effectiveDefault]
       : [];
   const poolEntries = [...poolKeys, ...implicitDefault];
-  const poolPinsSingleModel = !!pool && poolEntries.length <= 1 && effectiveDefault !== undefined;
-  // Aliases that can still be added to the pool (not already in the table).
+  const poolPinsSingleModel =
+    !!pool &&
+    poolEntries.length === 1 &&
+    pool.followMain !== true &&
+    (pool.providers?.length ?? 0) === 0;
   const addableAliases = aliasList.filter((a) => !(a in (pool?.models ?? {})));
+  const providerGroups = [...new Set(
+    Object.values(models)
+      .map((entry) => entry.provider_id || entry.provider)
+      .filter((provider) => provider.length > 0)
+  )].sort();
+  const providerOptions = [...new Set([
+    ...providerGroups,
+    ...(pool?.providers ?? []),
+  ])].sort();
 
   // Inherited settings shown for the picked model: subagents bind the pointed
   // entry directly (no patch fields), so context size and effort come from the
@@ -354,14 +377,12 @@ export function SettingsAdvancedTab({
       ?.default_effort === "string"
       ? ((selectedEntry.raw_other as Record<string, unknown>).default_effort as string)
       : undefined;
-  const thinkingEffort = (() => {
-    const ro = rawOther as Record<string, unknown> | undefined;
-    const thinking = ro?.thinking as Record<string, unknown> | undefined;
-    return thinking && typeof thinking.effort === "string" && thinking.effort
-      ? thinking.effort
+  const selectedPoolEntry = pool && effectiveDefault ? pool.models[effectiveDefault] : undefined;
+  const poolEntryEffort =
+    selectedPoolEntry && typeof selectedPoolEntry !== "string"
+      ? selectedPoolEntry.effort
       : undefined;
-  })();
-  const inheritedEffort = modelEffort ?? thinkingEffort;
+  const inheritedEffort = poolEntryEffort ?? modelEffort;
 
   const fmtContext = (n: number): string =>
     n >= 1_000_000
@@ -402,6 +423,31 @@ export function SettingsAdvancedTab({
 
   const handleSaveDescription = (alias: string, description: string) => {
     const nextRaw = upsertSubagentPoolEntry(rawOther, alias, description);
+    if (validateWrite(nextRaw)) onChange(nextRaw);
+  };
+
+  const handleSaveEffort = (alias: string, effort: string) => {
+    const nextRaw = setSubagentPoolEntryEffort(rawOther, alias, effort);
+    if (validateWrite(nextRaw)) onChange(nextRaw);
+  };
+
+  const handleFollowMain = (enabled: boolean) => {
+    const nextRaw = setSubagentFollowMain(rawOther, enabled);
+    if (validateWrite(nextRaw)) onChange(nextRaw);
+  };
+
+  const handleProviderGroup = (provider: string, enabled: boolean) => {
+    const current = pool?.providers ?? [];
+    const providers = enabled
+      ? [...current, provider]
+      : current.filter((item) => item !== provider);
+    const nextRaw = setSubagentProviders(rawOther, providers);
+    if (validateWrite(nextRaw)) onChange(nextRaw);
+  };
+
+  const handleRule = (rule: string) => {
+    if (rule === (pool?.rule ?? "")) return;
+    const nextRaw = setSubagentRule(rawOther, rule);
     if (validateWrite(nextRaw)) onChange(nextRaw);
   };
 
@@ -590,11 +636,13 @@ export function SettingsAdvancedTab({
                   key={alias}
                   alias={alias}
                   displayName={models[alias]?.display_name ?? null}
-                  description={pool.models[alias] ?? ""}
-                  isDefault={alias === effectiveDefault}
+                  description={entryDescription(pool.models[alias])}
+                  effort={entryEffort(pool.models[alias])}
+                  isDefault={poolPinsSingleModel && alias === effectiveDefault}
                   canRemove={alias in pool.models}
                   onSetDefault={handleSetDefault}
                   onSave={handleSaveDescription}
+                  onSaveEffort={handleSaveEffort}
                   onRemove={handleRemoveEntry}
                 />
               ))}
@@ -629,6 +677,46 @@ export function SettingsAdvancedTab({
                   </option>
                 ))}
               </select>
+            </label>
+
+            <CommonSwitchRow
+              title={t("secondaryPoolFollowMain")}
+              desc={t("secondaryPoolFollowMainDesc")}
+              checked={pool.followMain === true}
+              isDefault={pool.followMain !== true}
+              onChange={handleFollowMain}
+            />
+
+            {providerOptions.length > 0 && (
+              <div className="space-y-2">
+                <div className="text-sm text-content-primary">{t("secondaryPoolProviders")}</div>
+                <div className="flex flex-wrap gap-3">
+                  {providerOptions.map((provider) => (
+                    <label key={provider} className="flex items-center gap-2 text-xs text-content-primary">
+                      <input
+                        type="checkbox"
+                        checked={pool.providers?.includes(provider) ?? false}
+                        onChange={(e) => handleProviderGroup(provider, e.target.checked)}
+                        className="accent-blue-600"
+                      />
+                      {provider}
+                    </label>
+                  ))}
+                </div>
+                <p className="text-xs text-content-muted">{t("secondaryPoolProvidersDesc")}</p>
+              </div>
+            )}
+
+            <label className="block space-y-1 text-sm text-content-primary">
+              <span>{t("secondaryPoolRule")}</span>
+              <textarea
+                key={pool.rule ?? ""}
+                defaultValue={pool.rule ?? ""}
+                onBlur={(e) => handleRule(e.currentTarget.value)}
+                placeholder={t("secondaryPoolRulePlaceholder")}
+                rows={2}
+                className="w-full bg-input border border-border rounded px-2 py-1 text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none"
+              />
             </label>
 
             <button
@@ -805,6 +893,15 @@ export function SettingsAdvancedTab({
           isDefault={!isTopLevelSwitchSet(rawOther, "builtin_product_skills")}
           onChange={(checked) =>
             onChange(setTopLevelSwitch(rawOther, "builtin_product_skills", checked))
+          }
+        />
+        <CommonSwitchRow
+          title={t("cloudInstructionsSwitch")}
+          desc={t("cloudInstructionsSwitchDesc")}
+          checked={getTopLevelSwitch(rawOther, "cloud_instructions")}
+          isDefault={!isTopLevelSwitchSet(rawOther, "cloud_instructions")}
+          onChange={(checked) =>
+            onChange(setTopLevelSwitch(rawOther, "cloud_instructions", checked))
           }
         />
         <div className="flex items-center gap-3">

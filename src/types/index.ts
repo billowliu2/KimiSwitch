@@ -164,6 +164,9 @@ export interface LoopControlConfig {
   /** Retry budget for context compaction (kimi-code 0.43.0+). Absent/0 = the
    *  key is not written and upstream's default (5) applies. */
   compaction_max_attempts?: number;
+  /** Automatic compaction threshold (kimi-code 2.11.0): 0.5–0.99 inclusive;
+   *  absent uses the upstream default 0.85. */
+  compaction_trigger_ratio?: number;
 }
 
 /**
@@ -311,36 +314,30 @@ export interface AgentSettings {
   hooks?: Hook[];
 }
 
+/** One candidate in the Kimi Code 2.11.0 `[secondary_model.models]` table. */
+export type SecondaryModelEntry = string | {
+  description?: string;
+  effort?: string;
+};
+
 /**
- * Kimi Code `[secondary_model]` section of config.toml: the subagent model
- * pool.
+ * Kimi Code `[secondary_model]`: candidate models for subagents.
  *
- * kimi-code 2.5.0 (#4418) narrowed what this section means. Subagents run only
- * on the listed entries; `primary` is no longer an implicit choice (it is
- * reserved for Tower spawn), and a single-entry pool — or a lone
- * `default_model` — pins every spawn without offering a `model` parameter.
- *
- * `force` and the model-tuning overrides (`max_context_size`, `max_output_size`,
- * `capabilities`, `display_name`, …) are removed: a lone `default_model`
- * already pins every subagent, and subagents bind the `[models]` entry as
- * configured, so tuning belongs on `[models.<alias>]`. A leftover key is
- * ignored by the engine with a warning; `subagent-settings.ts` drops them on
- * the next write (see `getDeprecatedSecondaryModelKeys`).
- *
- * `model` is the legacy v1 recipe key, kept in sync with `default_model` so a
- * v1 engine resolves the same alias. Pool resolution order: `models` table →
- * `default_model` → `model`.
+ * Since 2.11.0 the pool has no default alias. One actual candidate is selected
+ * automatically; with multiple candidates the main agent must pass `model`.
+ * `follow_main` adds the reserved `inherit` choice, `providers` expands every
+ * configured model under those providers, and `rule` guides the selection.
+ * Legacy `default_model` / `model` / `default_effort` keys are read only so an
+ * edit can migrate them to `models`; writers emit the new shape.
  */
 export interface SecondaryModelConfig {
-  /** v2: default subagent alias in the pool (a key of `models`). */
   default_model?: string;
-  /** v2: alias → description table for the subagent model pool. */
-  models?: Record<string, string>;
-  /** Legacy v1 recipe key — written in sync so a v1 engine resolves it. */
   model?: string;
-  /** Section-level Thinking tier for every spawned subagent; outranks the
-   *  bound model's own `default_effort`. Still valid. */
   default_effort?: string;
+  models?: Record<string, SecondaryModelEntry>;
+  follow_main?: boolean;
+  providers?: string[];
+  rule?: string;
 }
 
 /**

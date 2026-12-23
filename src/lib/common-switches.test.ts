@@ -21,6 +21,7 @@ describe("top-level switches", () => {
     expect(getTopLevelSwitch({}, "telemetry")).toBe(true);
     expect(getTopLevelSwitch({ telemetry: "no" }, "telemetry")).toBe(true);
     expect(getTopLevelSwitch({}, "default_plan_mode")).toBe(false);
+    expect(getTopLevelSwitch({}, "cloud_instructions")).toBe(true);
     expect(isTopLevelSwitchSet({}, "telemetry")).toBe(false);
     expect(isTopLevelSwitchSet({ telemetry: false }, "telemetry")).toBe(true);
   });
@@ -32,6 +33,9 @@ describe("top-level switches", () => {
     const on = setTopLevelSwitch({}, "default_plan_mode", true) as Record<string, unknown>;
     expect(on.default_plan_mode).toBe(true);
     expect(setTopLevelSwitch(on, "default_plan_mode", false)).toEqual({});
+    const cloudOff = setTopLevelSwitch({}, "cloud_instructions", false) as Record<string, unknown>;
+    expect(cloudOff.cloud_instructions).toBe(false);
+    expect(setTopLevelSwitch(cloudOff, "cloud_instructions", true)).toEqual({});
   });
 
   it("leaves the input untouched and keeps sibling keys", () => {

@@ -79,16 +79,25 @@ export function NumberField({
   label,
   value,
   onChange,
+  min,
+  max,
+  step,
 }: {
   label: string;
   value?: number;
   onChange: (value: number | undefined) => void;
+  min?: number;
+  max?: number;
+  step?: number;
 }) {
   return (
     <label className="flex items-center gap-3 text-sm text-content-primary">
       <span className="text-content-muted">{label}</span>
       <input
         type="number"
+        min={min}
+        max={max}
+        step={step}
         value={value ?? ""}
         onChange={(e) => {
           const raw = e.target.value;

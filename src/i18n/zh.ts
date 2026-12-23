@@ -187,6 +187,9 @@ export const zhTranslations = {
   reservedContextSize: "上下文预留大小",
   compactionMaxAttempts: "压缩最大尝试次数",
   compactionMaxAttemptsHint: "上下文压缩失败后的重试上限，留空或 0 表示不写入该项（上游默认 5）。",
+  compactionTriggerRatio: "自动压缩触发比例",
+  compactionTriggerRatioHint:
+    "上下文用量达到该比例时自动压缩，范围 0.5–0.99；留空使用上游默认 0.85。环境变量 KIMI_LOOP_COMPACTION_TRIGGER_RATIO 优先。",
   backgroundSettings: "后台任务（[task]）",
   maxRunningTasks: "最大并发数",
   maxRunningTasksDesc:
@@ -631,6 +634,9 @@ export const zhTranslations = {
   builtinSkillsSwitch: "启用内置产品技能",
   builtinSkillsSwitchDesc:
     "把介绍 Kimi Code 自身用法的内置技能提供给模型（默认开启）。环境变量 KIMI_CODE_BUILTIN_PRODUCT_SKILLS 优先。",
+  cloudInstructionsSwitch: "使用云端模型指令",
+  cloudInstructionsSwitchDesc:
+    "使用已登录 Kimi Code 模型时，允许云端调优指令替代随 CLI 打包的内置指令（默认开启）；关闭后始终使用本地打包版本。",
   mcpDeferredSwitch: "MCP 工具按需加载",
   mcpDeferredSwitchDesc:
     "MCP 工具默认延迟到需要时再加载（默认开启；关闭后所有 MCP 工具一次性进入上下文）。新会话生效；mcp.json 中单个服务器的 deferred 设置优先。",
@@ -645,12 +651,11 @@ export const zhTranslations = {
     "开关写入 config.toml 的 [experimental.cli]；单功能环境变量优先于配置，被锁定的开关无法在此修改；桌面端专属开关保留原值不在此编辑",
   flagTower: "Tower 模式",
   flagTowerDesc: "启用 Tower 多智能体协同模式（/tower 命令切换）",
-  flagWaitFor: "WaitFor 工具",
-  flagWaitForDesc: "代理可在当前回合内等待后台任务完成，而无需结束回合再被唤醒",
+  flagAutoReview: "工具审批复核",
+  flagAutoReviewDesc:
+    "在“需要时询问”和“永不询问”模式下，用模型复核 Bash 与 MCP 工具调用；可能消耗 Kimi Code 订阅额度（新会话生效）",
   flagNotifyUser: "NotifyUser 工具",
   flagNotifyUserDesc: "实验性 Updates 面板：分页展示主代理与子代理的进度消息（默认关闭）",
-  flagReadMediaMerged: "合并 Read 工具",
-  flagReadMediaMergedDesc: "让模型用单个 Read 工具读取文本、图片和视频，不再单独提供 ReadMediaFile 工具（新会话生效）",
   flagPromptPrediction: "Prompt Prediction",
   flagPromptPredictionDesc: "并发预取下一条消息的提示输出来加速补全",
   flagTuiDom: "新全屏渲染器",
@@ -671,34 +676,43 @@ export const zhTranslations = {
   secondaryModelInheritedContext: "继承上下文长度",
   secondaryModelInheritedEffort: "继承思考模式",
   secondaryModelInheritedHint:
-    "子代理直接绑定所选模型，继承其上下文长度与思考设置，无需单独配置补丁",
+    "子代理直接绑定所选模型；上下文长度来自模型条目，Thinking 档位优先使用池条目 effort，否则使用模型自己的默认档位",
   secondaryModelHint:
     "子代理默认绑定的第二份模型配置；未配置时子代理继承主模型；仅保存模型引用，子代理继承该模型的全部设置",
   secondaryModelPriorityHint:
-    "优先级（v2）：工具 model 参数（池别名或 primary）> default_model > 继承主模型；（v1 legacy）：工具参数 > model_preference > model > 继承主模型",
+    "候选只有 1 个时自动绑定；候选不少于 2 个时主 Agent 必须通过工具 model 参数选择。follow_main 提供 inherit 选项，providers 动态加入供应商全部模型；每次派生前读取最新配置",
 
   // Subagent model pool (secondary_model v2 keys)
   secondaryPoolUpgrade: "升级为模型池",
   secondaryPoolUpgradeDesc:
-    "为旧式配置补写 default_model，与 model 双写一致；之后可继续添加多个池条目",
+    "把旧式 model/default_model 配置迁移为 2.11.0 的 models 候选表；之后可继续添加候选、供应商组和 follow_main",
   secondaryPoolAddLabel: "添加池条目",
   secondaryPoolAddPlaceholder: "选择要加入模型池的模型…",
+  secondaryPoolEffort: "子代理 Thinking 档位",
+  secondaryPoolEffortDefault: "跟随模型默认",
+  secondaryPoolFollowMain: "允许跟随主模型",
+  secondaryPoolFollowMainDesc:
+    "在候选中加入 inherit；主 Agent 选择它时，子代理继承当前主模型与实时 Thinking 档位",
+  secondaryPoolProviders: "按供应商加入全部模型",
+  secondaryPoolProvidersDesc:
+    "勾选后，该供应商当前及后续刷新出的模型都会进入候选；models 中同名条目的描述和档位优先",
+  secondaryPoolRule: "模型选择规则",
+  secondaryPoolRulePlaceholder: "例如：检索和总结优先轻量模型，复杂推理使用主模型…",
+  secondaryPoolPinModel: "仅使用此模型",
+  secondaryPoolPinned: "固定",
   secondaryPoolRemove: "移除",
   secondaryPoolDescPlaceholder: "该模型的子代理路由描述…",
   secondaryPoolDescHint:
     "描述会渲染进主 Agent 的工具描述（Agent/AgentSwarm），直接影响主模型挑选子代理模型的路由质量",
   secondaryPoolPinsSingleModel:
     "模型池只有「{alias}」一个条目：所有子代理固定使用它，派发时不会提供 model 选择参数。想要可选的模型，请把第二个别名加入模型池。",
-  secondaryDeprecatedKeysTitle: "以下键在 kimi-code 2.5.0 已不再生效：{keys}",
+  secondaryDeprecatedKeysTitle: "以下键在当前 Kimi Code 版本已不再生效：{keys}",
   secondaryDeprecatedKeysDesc:
     "这些键在当前版本会被忽略，保存本页时会自动从 [secondary_model] 移除。模型能力、上下文与输出上限等参数请改在 [models.\"<别名>\"] 条目上配置。",
   secondaryDeprecatedForceDesc:
-    "force 已被移除：单独设置 default_model 本身就能把所有子代理固定到同一个模型，不再需要 force。",
+    "force 已被移除：models 中只保留一个候选即可固定所有子代理，不再需要 force。",
   secondaryModelClear: "不再配置",
-  secondaryPoolErrorPrimaryReserved: "「{alias}」是保留别名，不能用作模型池条目",
-  secondaryPoolErrorDefaultRequired: "存在模型池条目时 default_model 必填",
-  secondaryPoolErrorDefaultNotInPool: "默认模型「{alias}」不在模型池中",
-  secondaryPoolErrorAliasNotInModels: "模型「{alias}」未在 [models] 中注册",
+  secondaryPoolErrorInheritReserved: "「{alias}」是 follow_main 的保留选项，不能用作模型池条目",
 
   // Kimi Code WebUI quick open
   webuiSection: "Kimi Code WebUI",
